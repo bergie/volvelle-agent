@@ -1,0 +1,29 @@
+{
+  "$id": "common.json",
+  "$defs": {
+    "line": { "type": "string", "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$" },
+    "multiline": { "type": "string", "pattern": "^[^\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*$" },
+    "hex_id": { "type": "string", "pattern": "^[hm]-[0-9a-f]{16}$" },
+    "https_url": { "type": "string", "maxLength": 512, "pattern": "^https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{1,59})(?::443)?(?:[/?#][^\\s\\\\\"<>\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]*)?$" },
+    "work_uri": { "type": "string", "maxLength": 512, "anyOf": [
+      { "pattern": "^urn:isbn:97[89](?:-?[0-9]){10}$" },
+      { "pattern": "^urn:ietf:rfc:[0-9]{1,5}$" },
+      { "pattern": "^doi:10\\.[0-9]{4,9}/[^\\s?#&%\\\\\"'<>\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]{1,200}$" },
+      { "pattern": "^work:[a-z0-9-]{1,64}/[a-z0-9-]{1,96}$" },
+      { "$ref": "#/$defs/https_url" }
+    ] },
+    "vfs_path": { "type": "string", "maxLength": 512, "pattern": "^(?:notes|read-later|feed|books|zim|sys/(?:book|zim|opds|doc|nomad))(?:/(?!\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]+)+$" },
+    "xref": { "type": "string", "maxLength": 1024, "anyOf": [
+      { "$ref": "#/$defs/work_uri" },
+      { "$ref": "#/$defs/vfs_path" },
+      { "pattern": "^(?:urn:isbn:97[89](?:-?[0-9]){10}|urn:ietf:rfc:[0-9]{1,5}|doi:10\\.[0-9]{4,9}/[^\\s?#&%\\\\\"'<>\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]{1,200}|work:[a-z0-9-]{1,64}/[a-z0-9-]{1,96})(?:#\"[^\"]*\")?$" },
+      { "pattern": "^(?:notes|read-later|feed|books|zim|sys/(?:book|zim|opds|doc|nomad))(?:/(?!\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]+)+(?:#\"[^\"]*\")?$" }
+    ] },
+    "citation": { "type": "string", "maxLength": 512, "anyOf": [
+      { "pattern": "^urn:isbn:97[89](?:-?[0-9]){10}$" },
+      { "pattern": "^urn:ietf:rfc:[0-9]{1,5}$" },
+      { "pattern": "^doi:10\\.[0-9]{4,9}/[^\\s?#&%\\\\\"'<>\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]{1,200}$" },
+      { "pattern": "^arXiv:[0-9]{4}\\.[0-9]{4,5}(?:v[0-9]{1,3})?$" }
+    ] }
+  }
+}

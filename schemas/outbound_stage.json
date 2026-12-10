@@ -1,0 +1,15 @@
+{
+  "type": "object", "additionalProperties": false, "required": ["transport", "to", "subject", "body"],
+  "properties": {
+    "transport": { "type": "string", "enum": ["email", "lxmf"] },
+    "to": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "minLength": 1, "maxLength": 256 }] },
+    "subject": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "minLength": 1, "maxLength": 160 }] },
+    "body": { "allOf": [{ "$ref": "common.json#/$defs/multiline" }, { "minLength": 1, "maxLength": 8192 }] }
+  },
+  "allOf": [
+    { "if": { "properties": { "transport": { "const": "email" } }, "required": ["transport"] },
+      "then": { "properties": { "to": { "pattern": "^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{1,59})$" } } } },
+    { "if": { "properties": { "transport": { "const": "lxmf" } }, "required": ["transport"] },
+      "then": { "properties": { "to": { "pattern": "^[0-9a-f]{32}$" } } } }
+  ]
+}

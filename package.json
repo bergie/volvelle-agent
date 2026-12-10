@@ -1,0 +1,8 @@
+{
+  "name": "volvelle-agent",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

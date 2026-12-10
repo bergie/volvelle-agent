@@ -1,0 +1,6 @@
+{
+  "type": "object", "additionalProperties": false, "required": ["path"],
+  "properties": {
+    "path": { "type": "string", "pattern": "^(?:notes|read-later|feed|books|zim|var/cache|mail|chat|contacts|cal|tasks|sys/(?:annotations|margin))(?:/(?!\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]+)*/?$" }
+  }
+}

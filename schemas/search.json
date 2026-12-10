@@ -1,0 +1,9 @@
+{
+  "type": "object", "additionalProperties": false, "required": ["tree", "query"],
+  "properties": {
+    "tree": { "type": "string", "enum": ["notes", "annotations", "margin", "read-later", "feed", "books", "mail", "chat", "contacts"] },
+    "query": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "minLength": 1, "maxLength": 256 }] },
+    "glob": { "type": "string", "default": "*", "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9._*?\\[\\]/-]{1,128}$" },
+    "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 }
+  }
+}

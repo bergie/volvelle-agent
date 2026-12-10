@@ -1,0 +1,12 @@
+{
+  "type": "object", "additionalProperties": false, "required": ["reason"],
+  "properties": {
+    "url": { "$ref": "common.json#/$defs/https_url" },
+    "citation": { "$ref": "common.json#/$defs/citation" },
+    "reason": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "minLength": 1, "maxLength": 240 }] }
+  },
+  "allOf": [
+    { "if": { "required": ["citation"] }, "then": { "not": { "required": ["url"] } } },
+    { "if": { "not": { "required": ["citation"] } }, "then": { "required": ["url"] } }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "type": "object", "additionalProperties": false, "required": ["slug", "title", "content"],
+  "properties": {
+    "slug": { "type": "string", "pattern": "^(?!outbound-)[a-z0-9][a-z0-9-]{1,62}$" },
+    "title": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "minLength": 1, "maxLength": 160 }] },
+    "source_ids": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "$ref": "common.json#/$defs/hex_id" } },
+    "content": { "allOf": [{ "$ref": "common.json#/$defs/multiline" }, { "minLength": 1, "maxLength": 32768 }] }
+  }
+}

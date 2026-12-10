@@ -1,0 +1,21 @@
+{
+  "type": "object", "additionalProperties": false, "required": ["target_vfs_path", "work_uri", "kind", "body"],
+  "properties": {
+    "target_vfs_path": { "type": "string", "pattern": "^(?:notes|read-later|feed|books|zim|sys/(?:book|zim|opds|doc|nomad))(?:/(?!\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]+)+$" },
+    "work_uri": { "$ref": "common.json#/$defs/work_uri" },
+    "doc_title": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "maxLength": 160 }] },
+    "section": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "maxLength": 160 }] },
+    "prefix": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "maxLength": 24 }] },
+    "anchor": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "minLength": 8, "maxLength": 512 }] },
+    "suffix": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "maxLength": 24 }] },
+    "kind": { "type": "string", "enum": ["comment", "gloss", "claim", "contra", "question", "link", "reply"] },
+    "reply_to": { "$ref": "common.json#/$defs/hex_id" },
+    "target2": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "$ref": "common.json#/$defs/xref" }] },
+    "scope": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+    "body": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "minLength": 1, "maxLength": 4096 }] }
+  },
+  "allOf": [
+    { "if": { "properties": { "kind": { "const": "contra" } }, "required": ["kind"] }, "then": { "required": ["target2"] } },
+    { "if": { "properties": { "kind": { "const": "reply" } }, "required": ["kind"] }, "then": { "required": ["reply_to"] } }
+  ]
+}
