@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "sync-schemas": "node scripts/sync-schemas.mjs"
   }
 }
