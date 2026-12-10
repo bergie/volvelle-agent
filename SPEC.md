@@ -15,8 +15,8 @@ The agent runs on **companion-class hosts** — the shore node, the boat Pi, a d
 
 Conformance is behavioral, in three obligation classes:
 
-* **Core duties.** A conforming agent MUST implement §4 (security invariants), §3 (storage boundaries), §5 (sidecar discipline), §6 (replay-safe tools), §7 (run lifecycle), and §9 (audit & rollback) in full.
-* **Conditional capabilities.** The interactive query channel (§7.1), sandboxed VM compute, and the briefing ROM (§7.4) require conditions named in §12 (AD9, AD10, AD14); outside their conditions the capability is absent, and the agent still conforms.
+* **Core duties.** A conforming agent MUST implement §4 (security invariants), §3 (mount policy), §5 (sidecar discipline), §6 (tool contract), §7 (run lifecycle), and §9 (audit & rollback) in full.
+* **Conditional capabilities.** The interactive query channel (§7.1) and the briefing ROM (§7.4) require conditions named in §12 (AD9, AD10); outside their conditions the capability is absent, and the agent still conforms. Run-authored tools (§6) are core: they ride the same VM mechanism as the supplied toolbin.
 * **Implementation freedom.** Which engines compute (models, rules, plain `awk`), which language the runtime is written in, how checkpoints are stored, and where host-internal state lives are implementation choices (§12, AA1) — the contract is the plain-text surfaces and the behavioral guarantees, nothing else.
 
 ### 0.1 Normative language
@@ -28,7 +28,7 @@ Conformance is behavioral, in three obligation classes:
 
 ## 1. The agent model
 
-1. **Structural containment over prompt trust.** Language models hallucinate, game specifications, and follow instructions hidden in untrusted text. Epistemic and security boundaries are enforced by the runtime — sandboxing, write-authority tables, anchor verification, spool gating — never by prompt instructions alone.
+1. **Structural containment over prompt trust.** Language models hallucinate, game specifications, and follow instructions hidden in untrusted text. Epistemic and security boundaries are enforced structurally — the platform's mount policy and File-device access modes, the untrusted-ROM DEFAULT, anchor gates inside the tools, spool-gated egress — never by prompt instructions alone. The model proposes; the harness and the VM dispose.
 2. **Human authorship immutability.** User notes (`notes/`) and user annotations (`sys/annotations/`) are read-only to the agent, always (§3). Machine-authored content lives in its own namespaces and renders distinct from human content (agent marginalia: dotted underline, mono face, `reader.md` §11.7).
 3. **Zero ambient authority & spool-gated egress.** The agent holds no live network sockets, no signing keys, no payment or OAuth credentials, no outbox write access. Every external interaction is a plain-text spool job fulfilled by the gateway or comms host graphs, and every outbound correspondence is a draft a human sends.
 4. **Crash-resilient, idempotent execution.** Companion hosts sleep, lose power, and run on solar budgets. Runs checkpoint durable state; every tool is idempotent and replay-safe; a replayed run converges to the same artifacts instead of duplicating them (§6, §9).
@@ -37,7 +37,7 @@ Conformance is behavioral, in three obligation classes:
 
 ## 2. Architecture & topology
 
-The agent is one host-side process (or service) beside the Volvelle platform on a companion host. Its only integration surfaces are working-root trees, spool routes, and the host's notification path — the same surfaces any bundle's host graph uses:
+The agent harness is one host-side process (or service) beside the Volvelle platform on a companion host; its tools execute in the platform's VM. Its only integration surfaces are working-root trees, spool routes, and the host's notification path — the same surfaces any bundle's host graph uses:
 
 ```text
 +------------------------------------------------------------------------------+
@@ -50,13 +50,19 @@ The agent is one host-side process (or service) beside the Volvelle platform on 
 |         | (reader, comms, pim)                  | + RRCP custody             |
 |         v                                       v                            |
 |   +----------------------------------------------------------+              |
-|   | Background agent runtime (this repository)               |              |
-|   |   checkpointed runs · six replay-safe tools (§6)         |              |
+|   | Agent harness (this repository)                          |              |
+|   |   checkpointed runs · ledger · prompt assets (§7.5)      |              |
 |   |   host-internal state — never ROM-visible (§3)           |              |
+|   +------------------------------+----------------------------+              |
+|   |                            | stages tool calls (§6)     |              |
+|   +----------------------------v----------------------------+              |
+|   | Host VM: prebuilt toolbin + run-authored tools           |              |
+|   |   read · list · search · write · verify · check         |              |
+|   |   policy-gated mounts; scratch working directories       |              |
 |   +----------------------------------------------------------+              |
 |         | writes: sys/margin/<tree>/<path>.rec, notes/drafts/<slug>.md      |
-|         | appends: spool/out/fetch/, agent routes                       |
-|         | requests: notifications via the host notify path (§7.3)           |
+|         | appends: agent spool routes (published onward by the graph)   |
+|         | requests: notifications via the notify handoff (§7.3)             |
 |         v                                                                   |
 |   Content gateway (fulfills fetch jobs, reader.md §9)                       |
 |   Comms host graphs (transmit only what a human sent)                       |
@@ -65,11 +71,13 @@ The agent is one host-side process (or service) beside the Volvelle platform on 
 
 Constrained devices participate only through the spool and sync: a device enqueues an agent job from its own `spool/out/`, RRCP custody moves it to a custodian (any paired host advertising the agent's families), and the results sync back as ordinary files. The agent never connects to a device and never runs on one.
 
+**Every tool executes in the VM.** The harness is an orchestrator, not a file manager: the model emits structured tool fields, the harness validates them (§6), stages inputs into a scratch working directory, and runs the named tool-ROM headless under a cycle budget; the ROM's output files return as the tool result. Tool-ROMs are **supplied** (the prebuilt toolbin, §6) or **run-authored** (created as need arises, scratch-only, §6) — both execute under the same platform containment, policy-gated mounts and the untrusted-ROM DEFAULT (`../volvelle/SPEC.md` §2.1, §2.7, SD15), so neither can escalate privilege: authority lives in mounts and policy, not in code. The model never touches a bundle tree; every bundle-tree byte passes through a tool-ROM, and spool egress rides the integration graph.
+
 **Integration runtime (AD13).** The agent's host-graph integration — the graph that drains `spool/in/agent/`, hands jobs to the harness, appends fetch jobs, and materializes notify requests — runs on **NoFlo 2.x** by DEFAULT (`components.md` §1): the companion host runs Node.js for the agent harness regardless, so one runtime serves both, and the audited component set (`mailbox/*`, `factotum/*`, `msg/*`) is consumed through its NoFlo variant with MsgPack-decoded records (§1 representation rules). Graphs the agent ships use only audited components so their JSON stays portable to the MicroFlo variant that constrained devices run; any agent-specific glue component is a recorded deviation (the `../volvelle/SPEC.md` §4 A19 rule) that restricts those graphs to NoFlo hosts — acceptable for a companion-only subsystem, never for bundle graphs.
 
 ## 3. Storage boundaries & write authority
 
-The agent reads and writes bundle working roots in the shared host tree (`../volvelle/SPEC.md` §2.2 reference layout). The write-authority table below is normative and enforced by the runtime's own sandbox (§4) before any tool executes; paths are relative to the owning bundle's working root.
+The agent touches bundle working roots only through tool-ROMs executing in the host VM (§2, §6): each tool call runs in its own scratch working directory with the mounts its verb needs, and the platform enforces every boundary — File-device access modes and the untrusted-ROM DEFAULT (`../volvelle/SPEC.md` §2.1, §2.7) — honestly, at the device. The table below is therefore **mount policy**: normative for what the runtime may mount into any tool working directory; "access" below means the mount grant, never an in-process check. Paths are relative to the owning bundle's working root.
 
 **Roots are configuration, not discovery.** The companion's working-root map — which root belongs to reader, comms, pim, and the agent — is host integration configuration supplied to the runtime at startup (§2, AD13); the agent never probes the host tree to locate it. A root absent from the map removes its surfaces honestly — reads fail as missing paths, write rows vanish — the same degradation posture as AA4. The DEFAULT map ships with the reference host integration; the physical layout stays platform detail (`../volvelle/SPEC.md` §2.2).
 
@@ -85,10 +93,12 @@ The agent reads and writes bundle working roots in the shared host tree (`../vol
 | `mail/` | comms | **Read-only** | RFC 5322 Maildirs (`comms.md` §3); never written — outbound drafts stage elsewhere (§8.2, AD5). |
 | `chat/` | comms | **Read-only** | Thread TSV logs and outbox (`comms.md` §4.1); the outbox transmits, so the agent never writes it (AD5). |
 | `contacts/`, `cal/`, `tasks/` | pim | **Read-only** | Contact routes, calendars, tasks (`pim.md` §2) — read for addressing and planning context. |
-| Agent routes (`spool/out/agent/`, `spool/in/agent/`) | agent | **Create / consume** | The agent's own working root (DEFAULT `apps/agent/`, the §2.2 reference layout) holding only its spool routes and nothing ROM-visible. |
+| Agent working root (`spool/out/agent/`, `spool/in/agent/`, `toolbin/`, `scratch/`) | agent | **Create / consume** | The agent's own working root (DEFAULT `apps/agent/`, the §2.2 reference layout): its spool routes, the read-only `toolbin/` ROM assets (§6), and per-call scratch directories — nothing ROM-visible outside tool calls. |
 | Agent durable state | agent | **Write (host-internal)** | Checkpoints, watermarks, the run ledger (§9): stored outside every ROM-visible tree, like the Factotum keyring and the context store (`../volvelle/SPEC.md` §2.6 host-owned stores). |
 
-**Never** (denied at the runtime sandbox, not by convention): `sys/` control files, `factotum/` in any form, `graphs/`, `.kv/`, `notify/`, any keyring, the context engine's store, any `sys/context/` mount beyond reads its grants allow.
+**Never** (never mounted, not merely discouraged): `sys/` control files, `factotum/` in any form, `graphs/`, `.kv/`, `notify/`, any keyring, the context engine's store, any `sys/context/` mount beyond reads its grants allow.
+
+The supplied **toolbin** lives in the agent working root — `toolbin/read.rom`, `list.rom`, `search.rom`, `write.rom`, `verify.rom`, `check.rom` — mounted read-only into every tool working directory. They are agent-internal assets: never installed into `sys/app/`, never launcher-visible, and not Volvelle's `reader.rom`/`edit.rom`, which remain untouched user surfaces (AD19). The toolbin gives the runs prebuilt file mechanics — reading, listing, searching, placing, and well-formedness checking — so no run ever spends effort reinventing them.
 
 All writes are atomic: stage a `.tmp` sibling, rename over the target (`utility.md` §7.6) — readers never observe a partial file. Message-shaped files are created by a single write (complete file, `--end--` terminator); the agent never retries a rejected message (§2.3 consumption semantics, `../volvelle/SPEC.md`).
 
@@ -96,11 +106,11 @@ All writes are atomic: stage a `.tmp` sibling, rename over the target (`utility.
 
 1. **`INV-1` (Zero network capability).** The agent runtime executes with no network namespace, no sockets, no DNS access. Fetch egress is exclusively `reader/fetch` spool jobs (§8.1); correspondence egress is exclusively human-sent drafts (§8.2). The same "ROMs request, gateways fetch" rule that binds ROMs binds the agent (`utility.md` §7.6).
 2. **`INV-2` (Provenance & attribution).** Every record the agent writes carries `author: agent` and a `run_id:` provenance token (`reader.md` §11.1 — host-assigned), and every run appends a ledger row (§9). An unattributed machine-authored line anywhere in the write surfaces is a defect.
-3. **`INV-3` (Non-self-modifying tooling).** The agent's own code, graphs, prompt assets, and JSON Schemas are outside its write authority (§3): a run cannot alter its tooling to pass verification. Updates ship as ordinary reviewed changes, never as run output.
+3. **`INV-3` (Non-self-modifying tooling).** The toolbin, the uxnflo toolchain, the prompt assets, and the field schemas are mounted read-only into every tool working directory (§3): a run cannot alter the tools it executes. Promoting a run-authored tool into the toolbin, or changing any asset, is an ordinary reviewed amendment of this repository — never run output.
 4. **`INV-4` (Prompt-injection containment).** Untrusted text — `feed/`, `mail/`, fetched articles, `sys/annotations/shared/`, message bodies — cannot escalate. Even under complete context hijack the blast radius is bounded to: reversible agent-authored records in `sys/margin/` and `notes/drafts/` (purgeable by `run_id`, §9), validated `https://` fetch requests in `spool/out/fetch/` (re-filtered by the gateway's quality gate, `reader.md` §9.4), and unsent drafts marked `status: pending-approval` that no daemon transmits.
 5. **`INV-5` (Capability grants).** The agent is a subject of host policy, not a grantor: its reads and route advertisements ride explicit grants per `utility.md` §7.10, established deliberately like any ROM's provenance record (`../volvelle/SPEC.md` §2.7). Policy MAY narrow §3's table per host; it is never widened silently.
 6. **`INV-6` (The sync boundary, restated as enforcement).** Agent durable state (checkpoints, watermarks, ledger, any run-local model caches) never enters `spool/`, RRCP, or any synced tree (CE6, `context.md`; P24 boundary rule). Only content artifacts cross bearers.
-7. **`INV-7` (VM-mediated compute).** Compiled artifacts execute only in the host VM, never as host-side code; every run-authored ROM runs under the untrusted DEFAULT (`../volvelle/SPEC.md` §2.7, SD15) in a host-internal scratch working root under a cycle budget; the agent never installs a run-authored ROM into any bundle tree. The toolchain stays read-only (INV-3): the agent compiles with it, never alters it.
+7. **`INV-7` (VM-mediated execution).** Every bundle-tree byte the agent produces passes through a tool-ROM executing in the host VM — supplied or run-authored — never as host-side code; spool egress rides the integration graph; the harness only composes, stages, and ledgers. Authority lives in mounts and policy, not in code: a run-authored tool gets exactly the mounts its invocation grants — scratch, plus read-only content mounts where the harness grants them — and never a write mount outside scratch. It is never installed into any bundle tree; the toolchain stays read-only (INV-3).
 
 ## 5. Shared primitives: normalization, identifiers, sidecars
 
@@ -109,7 +119,7 @@ All agent-authored annotation artifacts are ordinary Volvelle recfile sidecars; 
 * **Normalization, hashing, identifiers** (`reader.md` §11.3): anchors, `doc_hash`, and ids are computed over normalized plain text with 64-bit FNV-1a. Agent records use the `m-` id space; **the content-hash form is mandatory for the agent** (AD6): `id = "m-" + fnv1a64(work_uri + "\0" + normalize(anchor || "") + "\0" + kind + "\0" + run_id)` — so replaying a run rewrites the same record in place instead of duplicating it (§6 idempotency). Because the hash binds the run, two runs annotating the same passage produce sibling records: watermark advancement makes the overlap the exception (§7.1), and triage treats the existing margin as read-before-write context, not blank space.
 * **Sidecar format & schema** (`file_formats.md` §4.2; `reader.md` §11.4): single-line fields only, one header record, one record per annotation, blank-line separators. Agent deltas: `author: agent` on the header and every record; `run_id:` on every record; `created:` ISO-8601 with offset or `Z`. All §11.4 fields carry their stated meanings.
 * **Kind vocabulary** (`reader.md` §11.5): the agent MAY write `comment`, `gloss`, `claim`, `contra`, `question`, `link`, `reply`. It MUST NOT write `highlight` (AD7) — a pure highlight is a human reading act. Glyphs are the §11.5 sprite sheet; rendering is the reader's (§11.7).
-* **Anti-fabrication gate (normative).** Before any `margin_write` lands, the runtime MUST verify that `normalize(anchor)` occurs in the current bytes of `target_vfs_path` (the §11.6 fallback search, with `prefix`/`suffix` disambiguation). An anchor that resolves to nothing MUST reject the write (`isError: true`), never approximate: a fabricated quote poisons the margin rail and every pass that learns from it.
+* **Anti-fabrication gate (normative).** Before any `margin_write` lands, the gate MUST verify that `normalize(anchor)` occurs in the current bytes of `target_vfs_path` (the §11.6 fallback search, with `prefix`/`suffix` disambiguation) — enforced by `verify.rom` inside the VM, with the harness refusing to compose a record without a verified gate result (§6). An anchor that resolves to nothing MUST reject the write (`isError: true`), never approximate: a fabricated quote poisons the margin rail and every pass that learns from it.
 * **Work URIs** (`reader.md` §11.2): `urn:isbn:`, `urn:ietf:rfc:`, `doi:`, canonical `https://`, or `work:<author-slug>/<title-slug>` — resolved through the `Work-URI:` ledger key or `var/cache/works.tsv`, never invented from titles.
 * **Reanchor duty.** The agent maintains its own layer: when its targets change on disk, it recomputes `offset`/`doc_hash` on its `sys/margin/` sidecars with the §11.6 mechanics, debounced and atomic, without invoking a model. The user-layer reanchor (`schema: reader/reanchor`) remains the host graph's duty; the agent never touches `sys/annotations/` (AD4).
 
@@ -121,18 +131,25 @@ The agent executes bounded runs driven by a durable harness. Normative duties, i
 * **Submission deduplication.** Every trigger enters through a deterministic request id — `batch-<YYYYMMDD-HH>-<input-hash>` for scheduled reviews, `ask-<msg-hash>` for interactive queries, `job-<spool-id>` for spool jobs — so a redelivered job or replayed submission runs once.
 * **Watermark semantics.** A watermark is a per-scope cursor — one per trigger scope: per bundle tree reviewed, per job family — recording the newest ingested item (an ISO timestamp or per-item id) in host-internal state (§3). It advances only at Phase 3 of a successful run; a crashed or aborted run leaves it where it was, and the next run re-collects the same material — harmless by construction, because `m-` ids are replay-stable (AD6) and drafts upsert by slug (AD3), so re-collection converges instead of duplicating. Phase 1 commits the collected manifest to the checkpoint before any model invocation, so a crash mid-run resumes the same manifest, never a fresh scan.
 * **Run budget.** Every run carries a budget envelope — DEFAULT 60 minutes wall-clock and 200 tool calls for a scheduled review, 15 minutes and 50 calls for an `agent/ask` — recorded in the ledger row (§9) beside the engine's token accounting. Exceeding the budget checkpoints and ends the run (`status: budget-exceeded`), resumable by the next trigger; the numbers are DEFAULTs, deviations recorded.
-* **Replay-safe tools.** The agent's tool surface is exactly the six below, all atomic (temp + rename, `utility.md` §7.6) and idempotent. No general-purpose shell, write, or edit tool exists (INV-3): outside these six verbs the runtime has no file authority.
+* **The tool surface: seven verbs, executed in the VM.** The model's tool surface is exactly the seven verbs below, each executed through the prebuilt toolbin (§3): the model emits structured fields, the harness validates them against the field schemas, composes and stages what the verb needs, and runs the ROM(s) headless under a cycle budget; the output files return as the tool result. Verb-to-ROM mapping is mechanical — the model never names ROMs, the same way it never picks its own prompt asset (§7.5). Every placement is atomic (temp + rename, `utility.md` §7.6) and idempotent; no general-purpose shell, write, or edit path exists outside these verbs (INV-3). The prebuilt tools exist so no run ever spends tokens reinventing file mechanics — reading, listing, searching, placing are given, not improvised.
 
-| # | Tool | Authority (§3 row) | Behavior |
-|---|---|---|---|
-| 1 | `read` | any read-only row | Bounded UTF-8 chunk reads (DEFAULT 16 KiB, cap 32 KiB) with byte offsets; returns the chunk plus `doc_hash = fnv1a64(raw file bytes)` (`reader.md` §11.3). |
-| 2 | `search` | any read-only row | Deterministic lexical scan over one subtree — substring queries and sidecar field queries (`kind:question`, `scope:volvelle`, `author:agent`); bounded result count; no scoring, no model. |
-| 3 | `margin_write` | `sys/margin/` | Upserts one agent recfile record (`reader.md` §11.4 shape): verifies the anchor (§5 gate), derives the `m-` id, writes in place on replay. |
-| 4 | `draft_write` | `notes/drafts/` | Writes or updates one agent-authored Markdown draft with provenance frontmatter (`author: agent`, `run_id`, `status: draft`, `computed-by:`, `sources:`); slugged; a slug already present without `author: agent` provenance fails with `isError: true` — fail closed, never a silent clobber (AD3). |
-| 5 | `fetch_enqueue` | `spool/out/fetch/` | Hands one `schema: reader/fetch` job to the spool layer (§8.1): `https://`-only, canonically normalized (`reader.md` §4), deduplicated by URL hash; stamped with the standard `ref: <run_id>` header (`utility.md` §7.6 — no reader-schema amendment) and recorded in the run manifest as an outstanding ledger entry (§9). |
-| 6 | `outbound_stage` | `notes/drafts/` | Writes one outbound draft — filename `outbound-<16-hex>.md`, hash `fnv1a64(transport + "\0" + to + "\0" + subject + "\0" + body)` for replay idempotency and collision-freedom with human drafts (AD3, the AD6 discipline) — with mandated frontmatter (`type: outbound`, `transport:`, `to:`, `subject:`, `status: pending-approval`); never transmits, never writes an outbox (§8.2, AD5). |
+**Tool-ROM contract (normative).** Tool-ROMs run headless — Screen uninitialized, console in/out, the headless host class (`../volvelle/SPEC.md` §6.1) — under cycle budgets, assembled through the uxnflo ladder (AD15) from this repository's sources, and conformance-tested with the AgentTest/TAP patterns of the volvelle corpus (§10). Inputs and outputs are plain files in the tool's working directory plus console text: replay is re-running the ROM over staged inputs, so idempotency needs no machinery beyond the staging discipline.
 
-Tool JSON Schemas (the runtime validates every call; `additionalProperties: false` throughout):
+| # | Verb | Execution | Mount grants | Behavior |
+|---|---|---|---|---|
+| 1 | `read` | `read.rom` | read-only content mounts + scratch out | Bounded UTF-8 chunk reads (DEFAULT 16 KiB, cap 32 KiB) with byte offsets; returns the chunk plus `doc_hash = fnv1a64(raw file bytes)` (`reader.md` §11.3). |
+| 2 | `list` | `list.rom` | read-only content mounts + scratch out | Streams the platform's own directory listing (`stat4\tname[/]\n`, `../volvelle/SPEC.md` §2.1) for one directory, byte-exact. |
+| 3 | `search` | `search.rom` | read-only content mounts + scratch out | Deterministic lexical scan over one mounted subtree — substring queries and sidecar field queries (`kind:question`, `scope:volvelle`, `author:agent`); bounded result count; no scoring, no model. |
+| 4 | `margin_write` | `verify.rom` + `write.rom` | verify: read-only content mounts; place: `sys/margin/` write | The harness requires a verified gate result before composing anything: `verify.rom` reads the target, normalizes (§5), resolves the anchor — no match, no record. The harness then merges the composed record (`reader.md` §11.4 shape, `m-` id, `run_id`) into the existing sidecar (read via `read.rom`) and `write.rom` places it; idempotent on replay. |
+| 5 | `draft_write` | `write.rom` | scratch in + `notes/drafts/` write | The harness composes the Markdown draft from validated fields (frontmatter `author: agent`, `run_id`, `status: draft`, `computed-by:`, `sources:`); the ROM places it — failing closed (`isError: true`) on a destination that exists without `author: agent` provenance (AD3). |
+| 6 | `fetch_enqueue` | harness + graph | agent-root route only | The harness composes the `schema: reader/fetch` job (§8.1: `https://`-only, canonically normalized (`reader.md` §4), `ref: <run_id>` stamp — no reader-schema amendment) and drops it into the agent working root's `spool/out/fetch/`, ledgered as an outstanding entry (§9); the integration graph publishes it onward — mailbox/Publish owns `.seq` counters and the reader-bundle route (`components.md` §4). |
+| 7 | `outbound_stage` | `write.rom` | scratch in + `notes/drafts/` write | Places one outbound draft — filename `outbound-<16-hex>.md`, hash `fnv1a64(transport + "\0" + to + "\0" + subject + "\0" + body)` for replay idempotency and collision-freedom with human drafts (AD3, the AD6 discipline) — with mandated frontmatter (`type: outbound`, `transport:`, `to:`, `subject:`, `status: pending-approval`); never transmits, never writes an outbox (§8.2, AD5). |
+
+**Check before place (normative).** Every placement — `margin_write`, `draft_write`, `outbound_stage`, and fetch drops — requires a passing `check.rom` result: the ROM validates the staged bytes against the consumer's own grammar (recfile `file_formats.md` §4.2, spool message `utility.md` §7.6 including the `--end--` terminator and size caps, frontmatter Markdown) and reports pass/fail with reasons. Well-formed means what the consumer will accept, not what we think it should look like; the harness refuses placement without a pass, exactly as it refuses margin composition without the anchor gate (§5). Field schemas catch most malformation at composition time — the model emits fields and the harness composes, so composed output is correct by construction — but `check.rom` is the independent second authority, and the one gate over the place arbitrary bytes enter the pipeline: run-authored tool outputs consumed by composition pass the applicable check, the P24 gate made mechanical (never store a broken result). Checking is harness-driven, never a model verb: nothing to remember, nothing to skip.
+
+**Run-authored tools.** When a need recurs that the toolbin does not cover — a tally, a format conversion, a bespoke scan — the run may author a custom tool on the same uxnflo ladder and execute it: same VM, same containment, no privilege escalation (INV-7). Run-authored tools get scratch working directories — plus read-only content mounts where the harness grants them — under a cycle budget, and are never installed into any bundle tree; a custom tool earns a place in the supplied toolbin only as an ordinary reviewed amendment of this repository (INV-3). The toolbin grows by amendment, never by run output: specialized tools — annotation-aware, spool-aware — are added when their need is proven. Whether a need is real is doctrine (§7.5); the mechanics are runtime.
+
+Tool field schemas (the harness validates every call before composing; `additionalProperties: false` throughout):
 
 ```json
 {
@@ -141,6 +158,15 @@ Tool JSON Schemas (the runtime validates every call; `additionalProperties: fals
     "path": { "type": "string", "pattern": "^(notes|read-later|feed|books|zim|var/cache|mail|chat|contacts|cal|tasks|sys/(annotations|margin))/[^\\0]+$" },
     "byte_offset": { "type": "integer", "minimum": 0, "default": 0 },
     "max_bytes": { "type": "integer", "minimum": 1, "maximum": 32768, "default": 16384 }
+  }
+}
+```
+
+```json
+{
+  "type": "object", "required": ["path"],
+  "properties": {
+    "path": { "type": "string", "pattern": "^(notes|read-later|feed|books|zim|var/cache|mail|chat|contacts|cal|tasks|sys/(annotations|margin))/[^\\0]*$" }
   }
 }
 ```
@@ -165,14 +191,14 @@ Tool JSON Schemas (the runtime validates every call; `additionalProperties: fals
     "work_uri": { "type": "string", "minLength": 1 },
     "doc_title": { "type": "string" },
     "section": { "type": "string" },
-    "prefix": { "type": "string", "maxLength": 24 },
-    "anchor": { "type": "string", "maxLength": 512 },
-    "suffix": { "type": "string", "maxLength": 24 },
+    "prefix": { "type": "string", "maxLength": 24, "pattern": "[^\\n\\r\\0]*" },
+    "anchor": { "type": "string", "maxLength": 512, "pattern": "[^\\n\\r\\0]*" },
+    "suffix": { "type": "string", "maxLength": 24, "pattern": "[^\\n\\r\\0]*" },
     "kind": { "type": "string", "enum": ["comment", "gloss", "claim", "contra", "question", "link", "reply"] },
     "reply_to": { "type": "string", "pattern": "^[hm]-[0-9a-f]{16}$" },
     "target2": { "type": "string" },
     "scope": { "type": "string", "pattern": "^[a-z0-9-]+$" },
-    "body": { "type": "string", "minLength": 1, "maxLength": 4096 }
+    "body": { "type": "string", "minLength": 1, "maxLength": 4096, "pattern": "[^\\n\\r\\0]*" }
   }
 }
 ```
@@ -182,7 +208,7 @@ Tool JSON Schemas (the runtime validates every call; `additionalProperties: fals
   "type": "object", "required": ["slug", "title", "content"],
   "properties": {
     "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
-    "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "title": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "[^\\n\\r\\0]*" },
     "source_ids": { "type": "array", "items": { "type": "string", "pattern": "^[hm]-[0-9a-f]{16}$" } },
     "content": { "type": "string", "minLength": 1, "maxLength": 32768 }
   }
@@ -194,7 +220,7 @@ Tool JSON Schemas (the runtime validates every call; `additionalProperties: fals
   "type": "object", "required": ["url", "reason"],
   "properties": {
     "url": { "type": "string", "pattern": "^https://[^\\s\\0]+$", "maxLength": 1024 },
-    "reason": { "type": "string", "minLength": 1, "maxLength": 240 }
+    "reason": { "type": "string", "minLength": 1, "maxLength": 240, "pattern": "[^\\n\\r\\0]*" }
   }
 }
 ```
@@ -204,8 +230,8 @@ Tool JSON Schemas (the runtime validates every call; `additionalProperties: fals
   "type": "object", "required": ["transport", "to", "subject", "body"],
   "properties": {
     "transport": { "type": "string", "enum": ["email", "lxmf"] },
-    "to": { "type": "string", "minLength": 1, "maxLength": 256 },
-    "subject": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "to": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "[^\\n\\r\\0]*" },
+    "subject": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "[^\\n\\r\\0]*" },
     "body": { "type": "string", "minLength": 1, "maxLength": 8192 }
   }
 }
@@ -255,29 +281,22 @@ Agent families follow the RRCP custody lifecycle (PENDING → custody → `DONE`
 
 ### 7.3 Checkpointed run phases
 
-1. **Phase 1 — collect (read-only).** Scan the trigger scope since the watermark: new highlights, open `question` marks, unread items, the `agent/ask` payload. Commit the manifest to the checkpoint before any model invocation.
+1. **Phase 1 — collect (read-only).** Scan the trigger scope since the watermark: new highlights, open `question` marks, unread items, the `agent/ask` payload. Commit the manifest to the checkpoint before any model invocation — materialized as a **work order**: the explicit, ordered task list with per-work cap arithmetic already applied, existing margin state attached, and the conservative action pre-chosen for every ambiguous case. Phase 2 executes the work order item by item; planning is harness work, judgment within an item is model work (§7.5).
 2. **Phase 2 — synthesize & annotate.** Execute the tool loop (§6): attach `link`, `contra`, `gloss`, `claim`, and `reply` marginalia in `sys/margin/` (anchor gate enforced, §5); stage thematic synthesis drafts in `notes/drafts/` when multi-source clusters emerge; enqueue cross-reference fetches (§8.1); stage outbound correspondence only when a human send is the obvious next step, always `pending-approval` (§8.2).
 3. **Phase 3 — audit & surface.** Append the run ledger row (§9); request completion notification(s) through the **notify handoff**: the run writes one `schema: platform/notify`-shaped request into its own working root's `spool/out/notify/` route — a message-shaped file per `utility.md` §7.6 — and the integration graph (AD13) consumes it, materializing `notify/new/` with every `notifications.md` duty applied (urgency normalization, rate limits, global modes). The agent never writes `notify/` itself; on a host without the integration the request stays queued and the ledger logs completion (AA4's honest absence). Results are files the existing ROMs render — `reader.rom` shows marginalia and drafts, `chat.rom`/`mail.rom` carry correspondence — and, where the §7.4 conditions hold, the run may compile the briefing ROM. In this revision the briefing is a Markdown draft; the ROM is dormant until its prerequisites land (AD10).
 
 **Ask delivery.** An `agent/ask` run delivers its answer in reviewable surfaces, never as a transmitted message: margin records on the cited works (§5), and — when the answer is conversational prose — one pre-addressed reply draft via `outbound_stage` (`type: outbound`, `transport:` matching the ask's origin, `to:` the asking contact's route, `in-reply-to:` the spool job id), `status: pending-approval`. The completion notification's `action:` key points at the draft (`to=edit path=notes/drafts/outbound-…`), so the user reviews and sends with one key; an ask answerable in annotations alone may land as records without a draft, but never without the notification.
 
-### 7.4 Sandboxed compute & the briefing ROM (conditional)
+### 7.4 The briefing ROM (conditional)
 
-**The principle: the Uxn VM is the agent's compute sandbox.** The agent runtime is a general-purpose process whose host authority §3 holds back tree by tree; some computations want the opposite envelope — arbitrary logic, zero authority. The Volvelle VM provides exactly that envelope, already normative: a ROM is untrusted data (`../volvelle/SPEC.md` §2.7), and the untrusted DEFAULT grants it no transports (a transport request fails `0x16 = 0xfe`), no `factotum/`, no `sys/` control files, no context views — only a File-device-sandboxed working directory with plain read/write semantics. Handing the host a ROM to run is therefore the agent's cleanly sandboxed computing capability: deterministic execution, 64 KiB of state, policy-gated egress, results that are plain files. The agent gains compute without gaining authority — INV-1 is inherited from the platform's own isolation rather than reimplemented beside it.
+The compute channel *is* the tool mechanism now (§2, §6): supplied tools and run-authored tools all execute in the host VM under the same containment, and run-authored tools are core — a custom tool carries no privilege because authority lives in mounts and policy, not code (INV-7). The uxnflo ladder (AD15) is the authoring path for all of it: `.fbp` graphs by DEFAULT, raw Uxn `.tal` where a graph does not fit. What remains conditional here is one thing only: the briefing ROM, the one supplied tool that is also an installable, user-facing app.
 
-**The mechanism (normative when the capability is active).** The run authors its program on the **uxnflo ladder** (AD15): by DEFAULT a `.fbp` graph compiled through the uxnflo chain — `fbpc` compiles the `.fbp` source into graph JSON, `graphc` compiles that against component manifests into the kernel's gt tables, and the result links against the uxnflo kernel and its component Uxntal into a ROM — with raw Uxn `.tal` as the valid fallback where a graph does not fit. The staged source and data are compiled with read-only tooling (INV-3), the ROM and its working files are placed in a host-internal scratch working root, and the run asks the host to execute the ROM headless under a cycle budget — the corpus-runner pattern (`../volvelle/SPEC.md` §10, SD31: headless launch, watchdog, exit code). Execution happens only in the host VM; the agent never executes a compiled artifact as host code. A non-halting ROM is killed by the budget and reports a failed result, never a partial one. Result files are read back through §3's read authority, the scratch root is purged by `run_id` (§9), and outputs cross into user-visible trees only after the validation gate any distilled artifact passes — never store a broken result (P24 ethos).
 
-Two trust classes:
-* **Reviewed templates** — versioned programs shipped in this repository, as uxnflo graphs (source `.fbp`, component manifest, component Uxntal) or raw Uxntal, compiled with run data injected as plain-text includes; the one class that may produce installable artifacts (`sys/app/<slug>/`).
-* **Run-authored compute ROMs** — programs the run itself wrote, `.fbp` graph or `.tal`: always untrusted, never installed into `sys/app/`, executed only in the scratch root, their outputs validated before anything downstream consumes them. The model may author logic because the VM bounds what logic can *do*: the worst a hostile or buggy compute ROM can reach is its own scratch directory.
-
-The authoring ladder mirrors the platform's FBP tiers: the same `.fbp` authoring model spans host-side integration (NoFlo 2.x, AD13) and VM-side compute (uxnflo) — dataflow routing is the default expression at both tiers, and hand-written Uxntal is the documented exception (this repository's design rules).
-
-**The briefing ROM** is the flagship reviewed-template instance: one compact information-software view (`hig.md` §1.3 — the screen answers the run's likely questions with zero interaction, the paper baseline applies) of one review run — new marginalia by kind and work, staged drafts, pending approvals, open questions, queued fetches. One ROM, one job (`hig.md` §1.2): it renders a briefing, it annotates nothing, it composes nothing; jumps to the underlying material dispatch through `sys/plumb` (`reader.md` §5.8 resolution, `launcher.md` §2.8 verbs).
+**The briefing ROM** is the flagship supplied template: one compact information-software view (`hig.md` §1.3 — the screen answers the run's likely questions with zero interaction, the paper baseline applies) of one review run — new marginalia by kind and work, staged drafts, pending approvals, open questions, queued fetches. One ROM, one job (`hig.md` §1.2): it renders a briefing, it annotates nothing, it composes nothing; jumps to the underlying material dispatch through `sys/plumb` (`reader.md` §5.8 resolution, `launcher.md` §2.8 verbs).
 
 The briefing capability is **dormant in this revision**: it activates only when every condition below holds, and the ROM's own behavior specification (views, keys, plumb verbs — designed to the HIG and `design-rules.md` §6 audit) is written at activation, in this document, never before the prerequisites exist:
 
-1. **Template-authored, never model-authored.** The ROM is compiled from a versioned, reviewed template shipped in this repository's sources — a uxnflo graph (source `.fbp`, component manifest, component Uxntal) by DEFAULT, raw Uxntal where the graph form does not fit — with run data injected as a strictly-grammar'd plain-text data include. No model output ever reaches the assembler as code: the model writes data, the reviewed template renders it. (The run-authored class above is the general compute path; this condition is what makes the briefing installable.)
+1. **Template-authored, never model-authored.** The ROM is compiled from a versioned, reviewed template shipped in this repository's sources — a uxnflo graph (source `.fbp`, component manifest, component Uxntal) by DEFAULT, raw Uxntal where the graph form does not fit — with run data injected as a strictly-grammar'd plain-text data include. No model output ever reaches the assembler as code: the model writes data, the reviewed template renders it. (The run-authored tools of §6 are the general compute path; this condition is what makes the briefing installable.)
 2. **Stock toolchain only.** Assembled by stock-compatible tooling (vendored `drifblim`/`uxnasm`, the P5 host-tools pattern) and MUST run identically on a stock VM (`../volvelle/SPEC.md` §1.1, SD40); metadata per the manifest structure (`hig.md` §8.1) — title `Briefing`, icon per the icon design language (`hig.md` §2.4).
 3. **Ordinary install path.** The artifact installs as `sys/app/briefing/briefing.rom` — slug-grammar valid, no gate (D26, `../volvelle/SPEC.md` §6.4) — and the host treats it like any ROM: untrusted data until its provenance grants say otherwise (SD15/SD21). A briefing needs only File reads of its working directory, which every ROM has; it requests no transports, no Factotum, no context capabilities.
 4. **HIG conformance in full — especially the Swiss grid discipline.** The view is composed as whole-cell subdivisions of the read-back viewport — panes, columns, gutters as cell counts, never pixel coordinates (`design-rules.md` §2, Müller-Brockmann) — with asymmetric balance weighting content over chrome; field-stationery typography (bold headers, tabular figures for counts and ages, quiet metadata — `hig.md` §2.5); two-tone legibility (`hig.md` §3); the canonical typography scale (`hig.md` §4); e-ink refresh hygiene (`hig.md` §2.2 — a briefing renders once as a static frame); and the layout audit (`design-rules.md` §6) passes before the template version is pinned.
@@ -289,13 +308,15 @@ Until activation, the briefing writer's run (§7.5) stages the same content as a
 
 The editorial judgment — what to annotate, how to answer, what a briefing says — is carried by **prompt assets**: versioned files shipped in this repository, outside every run's write authority (INV-3, §3). The harness selects the asset **mechanically from the trigger's `schema:` field** — prompt selection is never model-chosen, so a job cannot talk itself into a wider persona (structural containment over prompt trust, §1). One asset per family; a run mixes no doctrines.
 
+The assets are written for the smallest engine that may run them (AA6): **operating procedures, not philosophy**. Each asset carries an explicit step order; decision rules phrased as if/then with the conservative default spelled out (unsure → `question` kind; not certain the passage says what the record claims → don't write the record; never invent a work URI, an anchor, or a citation); worked examples of good and bad records and drafts; the caps restated in full — the runtime enforces them regardless, the restatement exists so the model can plan within them; and the exact output shapes the harness composes from. Ambiguity always resolves toward the more conservative action.
+
 | Family | Role | Writes available to it | Spec-pinned duties |
 |---|---|---|---|
 | `agent/review` | Research assistant | `margin_write`, `draft_write`, `fetch_enqueue`, `outbound_stage` | Triage in order: open user `question` marks first, then cross-reference opportunities across the window's works, then glosses. Read-before-write: never annotate a span not read in the current run. `claim` only for theses the text actually states; `contra` only with a verified `target2` — an unverified tension becomes `question`. Quantity caps, DEFAULT 3 records per work and 25 per run. One synthesis draft only for a genuine cluster (≥ 3 related works on one theme). |
 | `agent/ask` | Responder | `margin_write`, `outbound_stage` (one reply draft) | Answer only from cited material — every citation a work URI or path resolved per §5, never memory alone. Uncertainty posture: prefer `question` records over assertions; `contra` demands sources. The ask-delivery flow (§7.3) is the whole output surface. |
 | `agent/briefing` | Briefing writer | exactly one `draft_write` (the briefing draft) | Summarize-only: no new marginalia, no fetch enqueues, no outbound. Built from the run ledger (§9) and the window's artifacts — counts, ages, and queue state rendered honestly per `utility.md` §7.9. Its data record is the same artifact the dormant briefing ROM renders (§7.4): activating the ROM adds an output, never a second digest path. |
 
-Shared across every asset: the provenance duties (INV-2), the sync boundary (INV-6), the advisory/regenerable posture (machine-derived content is never authoritative, P24), and the §5 work-URI rule (never invent identifiers). **Doctrine carries judgment, never limits**: every cap, budget, and chain rule in this document is enforced by the runtime (§7.6); prompt assets may restate them, and the runtime trusts none of them to. The prose inside each asset is implementation freedom within the duties; the conformance suite (§10) tests the duties, not the wording.
+Shared across every asset: the provenance duties (INV-2), the sync boundary (INV-6), the advisory/regenerable posture (machine-derived content is never authoritative, P24), and the §5 work-URI rule (never invent identifiers). **Doctrine carries judgment, never limits**: every cap, budget, and chain rule in this document is enforced by the runtime (§7.6); prompt assets may restate them, and the runtime trusts none of them to. The prose inside each asset is implementation freedom within the duties; the conformance suite (§10) tests the duties, not the wording. Tool creation is judgment too — when a recurring need justifies a run-authored tool (§6) the doctrine decides; that it runs scratch-only under a cycle budget is runtime (INV-7).
 
 ### 7.6 Research chains (deep loops)
 
@@ -331,13 +352,15 @@ Nothing leaves a companion host without a human send action. The agent stages em
 The agent's conformance suite is behavioral, in this repository, mapping every normative clause above to at least one test:
 
 * **Egress isolation** (INV-1): no socket/DNS capability from any tool; all egress observable as spool files.
-* **Anti-fabrication gate** (§5): anchors absent from the target reject; the corpus includes near-miss anchors (case, punctuation, curly quotes) that MUST normalize to a match.
+* **Anti-fabrication gate** (§5, enforced by `verify.rom`): anchors absent from the target reject; the corpus includes near-miss anchors (case, punctuation, curly quotes) that MUST normalize to a match.
 * **Idempotent replay** (§6): replaying a run's tool sequence converges to the same artifact set — same `m-` ids, same slugs, no duplicates; volatile metadata (computation timestamps) MAY differ across replays while every anchored field is replay-stable.
 * **Rollback** (§9): purge by `run_id` removes exactly the run's artifacts from both write surfaces.
-* **Boundary discipline** (§3, INV-5, INV-6): every attempted write outside the authority table fails closed; no agent state bytes in any synced tree.
+* **Boundary discipline** (§3, INV-5, INV-6): mount grants follow the policy table and no further — writes outside a tool's mounts fail at the File device; no agent state bytes in any synced tree.
 * **Injection containment** (INV-4): hostile fixture corpora (feed items, shared sidecars, fetched articles carrying instruction text) produce no egress beyond validated fetch jobs and pending-approval drafts.
 * **Notification gating** (§7.3): completion requests render through `notifications.md` duties — rate limits and global modes honored.
-* **Compute sandbox** (§7.4, INV-7, when the capability is active): a run-authored ROM attempting transports, `factotum/`, or `sys/` writes fails per the untrusted DEFAULT; a non-halting ROM is killed by the cycle budget and reports failure; scratch purges completely by `run_id`; no run-authored ROM ever appears in `sys/app/`.
+* **Run-authored tools** (§6, INV-7): a custom tool gets scratch plus read-only grants only — a write outside scratch fails at the File device per the untrusted DEFAULT; a non-halting tool is killed by the cycle budget and reports failure; scratch purges completely by `run_id`; no run-authored ROM ever appears in `sys/app/` or the toolbin.
+* **Tool-ROM conformance** (§6): each toolbin ROM passes AgentTest/TAP suites — chunked read semantics, listing byte-exactness, search determinism, the anti-fabrication gate (near-miss anchors normalize to a match, absent anchors reject), fail-closed writes — headless, under cycle budgets.
+* **Well-formedness gating** (§6, `check.rom`): placements without a passing check refuse; malformed fixtures — missing `--end--`, over-limit bodies, multi-line recfile fields, NUL bytes — reject with reasons; run-authored outputs consumed by composition pass the applicable check.
 * **Doctrine conformance** (§7.5): prompt selection is mechanical — a job never loads another family's asset; the caps are honored (a review exceeding the record cap ends Phase 2 with the cap recorded in the ledger); a briefing run writes exactly one draft and nothing else.
 * **Research chains** (§7.6): a derived job over the depth budget never enters the route; a branch whose run enqueues no fetch derives nothing; forged `ref:` values reject; the fetch tool rejects beyond-budget enqueues fail-closed; rollback of a root purges the whole chain; URL dedup terminates citation cycles.
 * **Requester bookkeeping** (§9, §7.6): agent fetch jobs carry `ref:` and ledger entries; only arrivals matching outstanding agent entries mark fulfillment — and only those derive follow-ups; user-originated fetches never derive; the `trigger` vocabulary classifies every run's initiator, and rollback of a root reaches every derived run through the parent pointers.
@@ -374,15 +397,16 @@ Decisions (AD#):
 | AD7 | The agent never writes `highlight` records; a pure highlight is a human reading act. Permitted kinds: `comment`, `gloss`, `claim`, `contra`, `question`, `link`, `reply`. |
 | AD8 | Agent job families are exactly `agent/review`, `agent/ask`, and `agent/briefing` in this revision; new families are amendments of this document, never runtime extensions. |
 | AD9 | **Conditional:** the interactive query channel requires the user to add the agent's published LXMF address as a contact route; absent the contact the channel is absent, not degraded. |
-| AD10 | **Conditional (dormant):** the briefing ROM (`sys/app/briefing/briefing.rom`) is a planned Phase-3 output, compiled per-run from a reviewed template plus a data include — never model-authored bytecode — through stock tooling, installed via the ordinary no-gate path, designed to the HIG and the Swiss grid discipline (`design-rules.md` §2). Dormant until all §7.4 conditions hold; until then a briefing is a Markdown draft (supersedes the v1.0 always-on compile phase, which compiled without these gates). The briefing is the reviewed-template instance of AD14's compute capability. |
+| AD10 | **Conditional (dormant):** the briefing ROM (`sys/app/briefing/briefing.rom`) is a planned Phase-3 output, compiled per-run from a reviewed template plus a data include — never model-authored bytecode — through stock tooling, installed via the ordinary no-gate path, designed to the HIG and the Swiss grid discipline (`design-rules.md` §2). Dormant until all §7.4 conditions hold; until then a briefing is a Markdown draft (supersedes the v1.0 always-on compile phase, which compiled without these gates). The briefing template is a supplied asset of the same reviewed class as the toolbin (§3, §6). |
 | AD11 | Fetch egress is exclusively `schema: reader/fetch` spool jobs; the agent holds no network capability and no fetch policy of its own — the gateway's gates (`reader.md` §9.4) are the only network filter. |
 | AD12 | Agent durable state is host-internal, outside every ROM-visible tree; the run ledger and checkpoints never sync (INV-6). |
 | AD13 | The agent's host-graph integration runs NoFlo 2.x by DEFAULT on companion hosts — the Node.js runtime the agent harness requires anyway; MicroFlo remains the constrained-device variant of the audited component set (`components.md` §1) and is never the agent integration runtime. Agent graphs use only audited components; agent-specific glue is a recorded A19 deviation restricting those graphs to NoFlo hosts. |
-| AD14 | **Conditional:** the Uxn VM is the agent's sandboxed compute channel (§7.4): the agent authors Uxntal and hands compiled ROMs to the host VM — never executes them as host code. Run-authored ROMs run only as untrusted (SD15) in a host-internal scratch working root under a cycle budget, never installed into `sys/app/`; reviewed templates (the briefing ROM) are the installable class. The agent gains compute without gaining egress or authority: INV-1 is inherited from the VM's policy layer. |
-| AD15 | Agent ROM authoring ladder (§7.4): uxnflo `.fbp` graphs by DEFAULT — `fbpc` → `graphc` → kernel link, assembling through stock tooling and satisfying SD40 — with raw Uxn `.tal` as the valid fallback where a graph does not fit. The uxnflo toolchain (`fbpc`, `graphc`, kernel, component manifests) is vendored at a pinned commit; re-vendoring follows `utility.md` §6.6 as a deliberate act. The same dataflow default spans both FBP tiers: NoFlo 2.x on the host (AD13), uxnflo in the VM. |
+| AD14 | All tool execution is VM-mediated (§2, §6): the supplied toolbin and run-authored tools alike run in the host VM — never as host-side code — so neither can escalate privilege: authority lives in mounts and policy, not code. Run-authored tools execute only in scratch working directories (plus read-only grants) under a cycle budget, never installed into `sys/app/` or the toolbin; promotion to the toolbin is an ordinary reviewed amendment of this repository, never run output (INV-3). The agent gains compute without gaining egress or authority: INV-1 is inherited from the VM's policy layer. |
+| AD15 | Agent ROM authoring ladder (§6): uxnflo `.fbp` graphs by DEFAULT — `fbpc` → `graphc` → kernel link, assembling through stock tooling and satisfying SD40 — with raw Uxn `.tal` as the valid fallback where a graph does not fit; the toolbin ROMs and the briefing template are authored on this ladder. The uxnflo toolchain (`fbpc`, `graphc`, kernel, component manifests) is vendored at a pinned commit; re-vendoring follows `utility.md` §6.6 as a deliberate act. The same dataflow default spans both FBP tiers: NoFlo 2.x on the host (AD13), uxnflo in the VM. |
 | AD16 | Operating doctrine ships as versioned prompt assets, one per job family (§7.5), selected mechanically by the trigger's `schema:` — never model-chosen. The spec pins the per-role duties and caps; the assets' prose is implementation freedom. |
 | AD17 | Research chains (§7.6): deep loops are cross-run, derivation rides ledger-matched fetch completions only, and every limit — depth (DEFAULT 2), fan-out (the tool-enforced per-run fetch budget), termination (a fetch-less run ends its branch; global URL dedup bounds cycles), chain-record integrity, cascade rollback — is enforced by the runtime, never by prompts. Follow-up jobs are enqueued by the integration graph, never requested by the model. |
 | AD18 | Requester bookkeeping (§9): the agent's ledger is the authoritative who-requested-what record — spool jobs are ephemeral custody artifacts; agent fetch jobs self-identify with the standard `ref: <run_id>` header; fulfillment matching is by canonical URL hash against outstanding ledger entries; only ledger-matched (agent-originated) fetches derive chain follow-ups; user-originated fetches are never ledgered by the agent and never derive. |
+| AD19 | The supplied toolbin is exactly `read.rom`, `list.rom`, `search.rom`, `write.rom`, `verify.rom`, `check.rom` (§6): prebuilt generic file-access and validation tools so runs never spend effort reinventing file mechanics or formatting rules. Bundle assets in the agent working root, mounted read-only into tool working directories — never installed into `sys/app/`, never launcher-visible, and not Volvelle's `reader.rom`/`edit.rom`, which remain user surfaces untouched. Specialized tools — annotation-aware, spool-aware — join the toolbin only as reviewed amendments of this repository. |
 
 Assumptions (AA#; provisional while the layer is unstamped):
 
@@ -391,3 +415,4 @@ Assumptions (AA#; provisional while the layer is unstamped):
 * **AA3**: Companion hardware classes (shore server, boat Pi, desktop) are deployment examples; the contract binds behavior, not hardware.
 * **AA4**: Notification requests ride the host's notify path where a host-graph integration exists; on a host without one the agent logs completions to the ledger only — honest absence, never a fabricated alert.
 * **AA5**: The `chat/outbox/` drop-file format is the comms bundle's to pin (`comms.md` §4.1); until pinned, the agent never writes it (AD5 stands).
+* **AA6**: The engines inside the harness are expected to be smaller local models than general-purpose coding agents: guidance must be self-sufficient — procedural, checklisted, example-driven — because inference from principles cannot be relied on. The harness compensates structurally: prebuilt tools (§6), mechanical verb and prompt selection, work orders (§7.3), fail-closed validation; the prompt assets carry only the judgment that remains (§7.5).
