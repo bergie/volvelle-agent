@@ -217,9 +217,10 @@ Tool JSON Schemas (the runtime validates every call; `additionalProperties: fals
 
 ### 7.1 Trigger surfaces
 
-1. **Spool jobs — the only remotely-originated trigger.** Agent jobs are ordinary spool messages (`utility.md` §7.6: eight-digit sequence filename, `key: value` headers, blank line, flat body, `--end--`, ≤ 2048 bytes, 32 pending per route) whose `schema:` names an agent family. Devices enqueue from their own `spool/out/agent/`; RRCP custody moves the job to a custodian host; the agent drains it from its route. Two families (AD8):
+1. **Spool jobs.** Agent jobs are ordinary spool messages (`utility.md` §7.6: eight-digit sequence filename, `key: value` headers, blank line, flat body, `--end--`, ≤ 2048 bytes, 32 pending per route) whose `schema:` names an agent family. Remotely-originated jobs come from devices: enqueue from the device's own `spool/out/agent/`, RRCP custody moves the job to a custodian host, the agent drains it from its route. Locally-scheduled jobs (the daily briefing) are enqueued by the local scheduler — the integration graph's clock component or the host's cron — at the configured hour. Three families (AD8):
    * `schema: agent/review` — batch synthesis over accumulated material since a watermark.
    * `schema: agent/ask` — a bounded interactive question about one work or path.
+   * `schema: agent/briefing` — a scheduled digest of the preceding window (new marginalia, drafts, fetch queue state, unread counts), enqueued daily by the local scheduler at the configured hour (DEFAULT: the user's local morning).
 
 ```text
 schema: agent/review
@@ -282,7 +283,19 @@ The briefing capability is **dormant in this revision**: it activates only when 
 4. **HIG conformance in full — especially the Swiss grid discipline.** The view is composed as whole-cell subdivisions of the read-back viewport — panes, columns, gutters as cell counts, never pixel coordinates (`design-rules.md` §2, Müller-Brockmann) — with asymmetric balance weighting content over chrome; field-stationery typography (bold headers, tabular figures for counts and ages, quiet metadata — `hig.md` §2.5); two-tone legibility (`hig.md` §3); the canonical typography scale (`hig.md` §4); e-ink refresh hygiene (`hig.md` §2.2 — a briefing renders once as a static frame); and the layout audit (`design-rules.md` §6) passes before the template version is pinned.
 5. **Budgets.** Static allocation and the 64 KiB Uxn envelope (`hig.md` §7, `app.md` §8); the agent's own compile gate holds the binary to 60 KiB (the v1.0 cap, kept as a DEFAULT) and refuses a template/data combination that exceeds it.
 
-Until activation, Phase 3 stages the same content as a Markdown draft in `notes/drafts/` (§6 tool 4) — the briefing's data and the briefing's rendering are separable by design, so activating the ROM later changes nothing upstream of the assembler.
+Until activation, the briefing writer's run (§7.5) stages the same content as a Markdown draft in `notes/drafts/` (§6 tool 4) — the briefing's data and the briefing's rendering are separable by design, so activating the ROM later changes nothing upstream of the assembler.
+
+### 7.5 Operating doctrine & prompt assets
+
+The editorial judgment — what to annotate, how to answer, what a briefing says — is carried by **prompt assets**: versioned files shipped in this repository, outside every run's write authority (INV-3, §3). The harness selects the asset **mechanically from the trigger's `schema:` field** — prompt selection is never model-chosen, so a job cannot talk itself into a wider persona (structural containment over prompt trust, §1). One asset per family; a run mixes no doctrines.
+
+| Family | Role | Writes available to it | Spec-pinned duties |
+|---|---|---|---|
+| `agent/review` | Research assistant | `margin_write`, `draft_write`, `fetch_enqueue`, `outbound_stage` | Triage in order: open user `question` marks first, then cross-reference opportunities across the window's works, then glosses. Read-before-write: never annotate a span not read in the current run. `claim` only for theses the text actually states; `contra` only with a verified `target2` — an unverified tension becomes `question`. Quantity caps, DEFAULT 3 records per work and 25 per run. One synthesis draft only for a genuine cluster (≥ 3 related works on one theme). |
+| `agent/ask` | Responder | `margin_write`, `outbound_stage` (one reply draft) | Answer only from cited material — every citation a work URI or path resolved per §5, never memory alone. Uncertainty posture: prefer `question` records over assertions; `contra` demands sources. The ask-delivery flow (§7.3) is the whole output surface. |
+| `agent/briefing` | Briefing writer | exactly one `draft_write` (the briefing draft) | Summarize-only: no new marginalia, no fetch enqueues, no outbound. Built from the run ledger (§9) and the window's artifacts — counts, ages, and queue state rendered honestly per `utility.md` §7.9. Its data record is the same artifact the dormant briefing ROM renders (§7.4): activating the ROM adds an output, never a second digest path. |
+
+Shared across every asset: the provenance duties (INV-2), the sync boundary (INV-6), the advisory/regenerable posture (machine-derived content is never authoritative, P24), and the §5 work-URI rule (never invent identifiers). The prose inside each asset is implementation freedom within these duties; the conformance suite (§10) tests the duties, not the wording.
 
 ## 8. Egress: fetch & correspondence
 
@@ -312,6 +325,7 @@ The agent's conformance suite is behavioral, in this repository, mapping every n
 * **Injection containment** (INV-4): hostile fixture corpora (feed items, shared sidecars, fetched articles carrying instruction text) produce no egress beyond validated fetch jobs and pending-approval drafts.
 * **Notification gating** (§7.3): completion requests render through `notifications.md` duties — rate limits and global modes honored.
 * **Compute sandbox** (§7.4, INV-7, when the capability is active): a run-authored ROM attempting transports, `factotum/`, or `sys/` writes fails per the untrusted DEFAULT; a non-halting ROM is killed by the cycle budget and reports failure; scratch purges completely by `run_id`; no run-authored ROM ever appears in `sys/app/`.
+* **Doctrine conformance** (§7.5): prompt selection is mechanical — a job never loads another family's asset; the caps are honored (a review exceeding the record cap ends Phase 2 with the cap recorded in the ledger); a briefing run writes exactly one draft and nothing else.
 
 ## 11. Normative references
 
@@ -343,7 +357,7 @@ Decisions (AD#):
 | AD5 | **Interim (removed before the stamp):** outbound correspondence stages as `notes/drafts/` records with `type: outbound` frontmatter, `status: pending-approval`; the agent never writes `mail/*/outbox/` or `chat/outbox/`. Replaced when the comms layer defines a machine-draft review contract. |
 | AD6 | Agent record ids are the content-hash `m-` form: `m-<fnv1a64(work_uri + "\0" + normalize(anchor || "") + "\0" + kind + "\0" + run_id)>` — replay-stable by construction. |
 | AD7 | The agent never writes `highlight` records; a pure highlight is a human reading act. Permitted kinds: `comment`, `gloss`, `claim`, `contra`, `question`, `link`, `reply`. |
-| AD8 | Agent job families are exactly `agent/review` and `agent/ask` in this revision; new families are amendments of this document, never runtime extensions. |
+| AD8 | Agent job families are exactly `agent/review`, `agent/ask`, and `agent/briefing` in this revision; new families are amendments of this document, never runtime extensions. |
 | AD9 | **Conditional:** the interactive query channel requires the user to add the agent's published LXMF address as a contact route; absent the contact the channel is absent, not degraded. |
 | AD10 | **Conditional (dormant):** the briefing ROM (`sys/app/briefing/briefing.rom`) is a planned Phase-3 output, compiled per-run from a reviewed template plus a data include — never model-authored bytecode — through stock tooling, installed via the ordinary no-gate path, designed to the HIG and the Swiss grid discipline (`design-rules.md` §2). Dormant until all §7.4 conditions hold; until then a briefing is a Markdown draft (supersedes the v1.0 always-on compile phase, which compiled without these gates). The briefing is the reviewed-template instance of AD14's compute capability. |
 | AD11 | Fetch egress is exclusively `schema: reader/fetch` spool jobs; the agent holds no network capability and no fetch policy of its own — the gateway's gates (`reader.md` §9.4) are the only network filter. |
@@ -351,6 +365,7 @@ Decisions (AD#):
 | AD13 | The agent's host-graph integration runs NoFlo 2.x by DEFAULT on companion hosts — the Node.js runtime the agent harness requires anyway; MicroFlo remains the constrained-device variant of the audited component set (`components.md` §1) and is never the agent integration runtime. Agent graphs use only audited components; agent-specific glue is a recorded A19 deviation restricting those graphs to NoFlo hosts. |
 | AD14 | **Conditional:** the Uxn VM is the agent's sandboxed compute channel (§7.4): the agent authors Uxntal and hands compiled ROMs to the host VM — never executes them as host code. Run-authored ROMs run only as untrusted (SD15) in a host-internal scratch working root under a cycle budget, never installed into `sys/app/`; reviewed templates (the briefing ROM) are the installable class. The agent gains compute without gaining egress or authority: INV-1 is inherited from the VM's policy layer. |
 | AD15 | Agent ROM authoring ladder (§7.4): uxnflo `.fbp` graphs by DEFAULT — `fbpc` → `graphc` → kernel link, assembling through stock tooling and satisfying SD40 — with raw Uxn `.tal` as the valid fallback where a graph does not fit. The uxnflo toolchain (`fbpc`, `graphc`, kernel, component manifests) is vendored at a pinned commit; re-vendoring follows `utility.md` §6.6 as a deliberate act. The same dataflow default spans both FBP tiers: NoFlo 2.x on the host (AD13), uxnflo in the VM. |
+| AD16 | Operating doctrine ships as versioned prompt assets, one per job family (§7.5), selected mechanically by the trigger's `schema:` — never model-chosen. The spec pins the per-role duties and caps; the assets' prose is implementation freedom. |
 
 Assumptions (AA#; provisional while the layer is unstamped):
 
