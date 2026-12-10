@@ -71,10 +71,12 @@ Constrained devices participate only through the spool and sync: a device enqueu
 
 The agent reads and writes bundle working roots in the shared host tree (`../volvelle/SPEC.md` §2.2 reference layout). The write-authority table below is normative and enforced by the runtime's own sandbox (§4) before any tool executes; paths are relative to the owning bundle's working root.
 
+**Roots are configuration, not discovery.** The companion's working-root map — which root belongs to reader, comms, pim, and the agent — is host integration configuration supplied to the runtime at startup (§2, AD13); the agent never probes the host tree to locate it. A root absent from the map removes its surfaces honestly — reads fail as missing paths, write rows vanish — the same degradation posture as AA4. The DEFAULT map ships with the reference host integration; the physical layout stays platform detail (`../volvelle/SPEC.md` §2.2).
+
 | Tree | Owner (bundle) | Agent access | Role |
 |---|---|---|---|
 | `notes/` (except `drafts/`) | reader / pim | **Read-only** | The Obsidian-compatible vault (`reader.md` §2, `pim.md` §2); strictly immutable to the agent. |
-| `notes/drafts/` | reader | **Write (own namespace)** | Human-reviewable drafts. The agent creates and updates only files whose provenance marks them agent-authored (frontmatter `author: agent`); it never overwrites or deletes a non-agent file (AD3). |
+| `notes/drafts/` | reader | **Write (own namespace)** | Human-reviewable drafts. The agent creates and updates only files whose provenance marks them agent-authored (frontmatter `author: agent`); it never overwrites or deletes a non-agent file (AD3) — a write targeting an existing file without that provenance fails closed (`isError: true`), never a silent clobber (§6). |
 | `sys/annotations/<tree>/<path>.rec` | reader | **Read-only** | User annotation layer (`reader.md` §11.1); the agent never rewrites it — not even to "fix" a stale anchor (AD4). |
 | `sys/annotations/shared/<handle>/` | reader | **Read-only, untrusted** | Received shared marginalia (`reader.md` §11.9); content is untrusted input (§4, INV-4). |
 | `sys/margin/<tree>/<path>.rec` | reader | **Write** | Agent marginalia — the writer class `reader.md` §11.1 assigns to host graphs on behalf of background agents. Upsert of agent-authored records only. |
@@ -104,7 +106,7 @@ All writes are atomic: stage a `.tmp` sibling, rename over the target (`utility.
 
 All agent-authored annotation artifacts are ordinary Volvelle recfile sidecars; this document does not restate the shared contract, it pins the agent's deltas:
 
-* **Normalization, hashing, identifiers** (`reader.md` §11.3): anchors, `doc_hash`, and ids are computed over normalized plain text with 64-bit FNV-1a. Agent records use the `m-` id space; **the content-hash form is mandatory for the agent** (AD6): `id = "m-" + fnv1a64(work_uri + "\0" + normalize(anchor || "") + "\0" + kind + "\0" + run_id)` — so replaying a run rewrites the same record in place instead of duplicating it (§6 idempotency).
+* **Normalization, hashing, identifiers** (`reader.md` §11.3): anchors, `doc_hash`, and ids are computed over normalized plain text with 64-bit FNV-1a. Agent records use the `m-` id space; **the content-hash form is mandatory for the agent** (AD6): `id = "m-" + fnv1a64(work_uri + "\0" + normalize(anchor || "") + "\0" + kind + "\0" + run_id)` — so replaying a run rewrites the same record in place instead of duplicating it (§6 idempotency). Because the hash binds the run, two runs annotating the same passage produce sibling records: watermark advancement makes the overlap the exception (§7.1), and triage treats the existing margin as read-before-write context, not blank space.
 * **Sidecar format & schema** (`file_formats.md` §4.2; `reader.md` §11.4): single-line fields only, one header record, one record per annotation, blank-line separators. Agent deltas: `author: agent` on the header and every record; `run_id:` on every record; `created:` ISO-8601 with offset or `Z`. All §11.4 fields carry their stated meanings.
 * **Kind vocabulary** (`reader.md` §11.5): the agent MAY write `comment`, `gloss`, `claim`, `contra`, `question`, `link`, `reply`. It MUST NOT write `highlight` (AD7) — a pure highlight is a human reading act. Glyphs are the §11.5 sprite sheet; rendering is the reader's (§11.7).
 * **Anti-fabrication gate (normative).** Before any `margin_write` lands, the runtime MUST verify that `normalize(anchor)` occurs in the current bytes of `target_vfs_path` (the §11.6 fallback search, with `prefix`/`suffix` disambiguation). An anchor that resolves to nothing MUST reject the write (`isError: true`), never approximate: a fabricated quote poisons the margin rail and every pass that learns from it.
@@ -117,6 +119,8 @@ The agent executes bounded runs driven by a durable harness. Normative duties, i
 
 * **Durability & checkpoints.** A run's progress survives process death: completed tool calls and the watermark commit before the run continues. State lives in host-internal storage (§3). *Implementation note:* this repository uses a durable pi harness with SQLite state at `/var/lib/volvelle/agent/` (AA2 — never normative).
 * **Submission deduplication.** Every trigger enters through a deterministic request id — `batch-<YYYYMMDD-HH>-<input-hash>` for scheduled reviews, `ask-<msg-hash>` for interactive queries, `job-<spool-id>` for spool jobs — so a redelivered job or replayed submission runs once.
+* **Watermark semantics.** A watermark is a per-scope cursor — one per trigger scope: per bundle tree reviewed, per job family — recording the newest ingested item (an ISO timestamp or per-item id) in host-internal state (§3). It advances only at Phase 3 of a successful run; a crashed or aborted run leaves it where it was, and the next run re-collects the same material — harmless by construction, because `m-` ids are replay-stable (AD6) and drafts upsert by slug (AD3), so re-collection converges instead of duplicating. Phase 1 commits the collected manifest to the checkpoint before any model invocation, so a crash mid-run resumes the same manifest, never a fresh scan.
+* **Run budget.** Every run carries a budget envelope — DEFAULT 60 minutes wall-clock and 200 tool calls for a scheduled review, 15 minutes and 50 calls for an `agent/ask` — recorded in the ledger row (§9) beside the engine's token accounting. Exceeding the budget checkpoints and ends the run (`status: budget-exceeded`), resumable by the next trigger; the numbers are DEFAULTs, deviations recorded.
 * **Replay-safe tools.** The agent's tool surface is exactly the six below, all atomic (temp + rename, `utility.md` §7.6) and idempotent. No general-purpose shell, write, or edit tool exists (INV-3): outside these six verbs the runtime has no file authority.
 
 | # | Tool | Authority (§3 row) | Behavior |
@@ -124,9 +128,9 @@ The agent executes bounded runs driven by a durable harness. Normative duties, i
 | 1 | `read` | any read-only row | Bounded UTF-8 chunk reads (DEFAULT 16 KiB, cap 32 KiB) with byte offsets; returns the chunk plus `doc_hash = fnv1a64(raw file bytes)` (`reader.md` §11.3). |
 | 2 | `search` | any read-only row | Deterministic lexical scan over one subtree — substring queries and sidecar field queries (`kind:question`, `scope:volvelle`, `author:agent`); bounded result count; no scoring, no model. |
 | 3 | `margin_write` | `sys/margin/` | Upserts one agent recfile record (`reader.md` §11.4 shape): verifies the anchor (§5 gate), derives the `m-` id, writes in place on replay. |
-| 4 | `draft_write` | `notes/drafts/` | Writes or updates one agent-authored Markdown draft with provenance frontmatter (`author: agent`, `run_id`, `status: draft`, `computed-by:`, `sources:`); slugged, never overwriting a non-agent file (AD3). |
+| 4 | `draft_write` | `notes/drafts/` | Writes or updates one agent-authored Markdown draft with provenance frontmatter (`author: agent`, `run_id`, `status: draft`, `computed-by:`, `sources:`); slugged; a slug already present without `author: agent` provenance fails with `isError: true` — fail closed, never a silent clobber (AD3). |
 | 5 | `fetch_enqueue` | `spool/out/fetch/` | Hands one `schema: reader/fetch` job to the spool layer (§8.1): `https://`-only, canonically normalized (`reader.md` §4), deduplicated by URL hash. |
-| 6 | `outbound_stage` | `notes/drafts/` | Writes one outbound draft with mandated frontmatter (`type: outbound`, `transport:`, `to:`, `subject:`, `status: pending-approval`); never transmits, never writes an outbox (§8.2, AD5). |
+| 6 | `outbound_stage` | `notes/drafts/` | Writes one outbound draft — filename `outbound-<16-hex>.md`, hash `fnv1a64(transport + "\0" + to + "\0" + subject + "\0" + body)` for replay idempotency and collision-freedom with human drafts (AD3, the AD6 discipline) — with mandated frontmatter (`type: outbound`, `transport:`, `to:`, `subject:`, `status: pending-approval`); never transmits, never writes an outbox (§8.2, AD5). |
 
 Tool JSON Schemas (the runtime validates every call; `additionalProperties: false` throughout):
 
@@ -157,7 +161,7 @@ Tool JSON Schemas (the runtime validates every call; `additionalProperties: fals
 {
   "type": "object", "required": ["target_vfs_path", "work_uri", "kind", "body"],
   "properties": {
-    "target_vfs_path": { "type": "string", "pattern": "^(notes|read-later|feed|books|zim|sys/doc|sys/nomad)/[^\\0]+$" },
+    "target_vfs_path": { "type": "string", "pattern": "^(notes|read-later|feed|books|zim|sys/(book|zim|opds|doc|nomad))/[^\\0]+$" },
     "work_uri": { "type": "string", "minLength": 1 },
     "doc_title": { "type": "string" },
     "section": { "type": "string" },
@@ -207,6 +211,8 @@ Tool JSON Schemas (the runtime validates every call; `additionalProperties: fals
 }
 ```
 
+**Field bounds & mirror trees.** The `prefix`/`suffix` caps count Unicode code points — matching `reader.md` §11.4's 16–24 *character* window, never UTF-8 bytes — so multi-byte characters (Ø, ā, accented punctuation) cannot fail validation; 24 is the hard max of the capture window. `margin_write` targets mirror the trees `reader.rom` opens (`reader.md` §11.1): `notes/`, `read-later/`, `feed/`, `books/`, and the virtual mirrors `sys/book/`, `sys/zim/`, `sys/opds/`, `sys/doc/`, `sys/nomad/`. `mail/` and `chat/` are excluded deliberately: the reader contract renders sidecars for reader-openable documents only, and `comms.md` defines none for mail or chat — marginalia there waits for a platform amendment, then a one-pattern change here.
+
 ## 7. Triggers & run lifecycle
 
 ### 7.1 Trigger surfaces
@@ -250,7 +256,9 @@ Agent families follow the RRCP custody lifecycle (PENDING → custody → `DONE`
 
 1. **Phase 1 — collect (read-only).** Scan the trigger scope since the watermark: new highlights, open `question` marks, unread items, the `agent/ask` payload. Commit the manifest to the checkpoint before any model invocation.
 2. **Phase 2 — synthesize & annotate.** Execute the tool loop (§6): attach `link`, `contra`, `gloss`, `claim`, and `reply` marginalia in `sys/margin/` (anchor gate enforced, §5); stage thematic synthesis drafts in `notes/drafts/` when multi-source clusters emerge; enqueue cross-reference fetches (§8.1); stage outbound correspondence only when a human send is the obvious next step, always `pending-approval` (§8.2).
-3. **Phase 3 — audit & surface.** Append the run ledger row (§9); request completion notification(s) through the host notify path — a `platform/notify`-shaped request the host materializes into `notify/new/` with every `notifications.md` duty applied (urgency normalization, rate limits, global modes); the agent never writes `notify/` itself. Results are files the existing ROMs render — `reader.rom` shows marginalia and drafts, `chat.rom`/`mail.rom` carry correspondence — and, where the §7.4 conditions hold, the run may compile the briefing ROM. In this revision the briefing is a Markdown draft; the ROM is dormant until its prerequisites land (AD10).
+3. **Phase 3 — audit & surface.** Append the run ledger row (§9); request completion notification(s) through the **notify handoff**: the run writes one `schema: platform/notify`-shaped request into its own working root's `spool/out/notify/` route — a message-shaped file per `utility.md` §7.6 — and the integration graph (AD13) consumes it, materializing `notify/new/` with every `notifications.md` duty applied (urgency normalization, rate limits, global modes). The agent never writes `notify/` itself; on a host without the integration the request stays queued and the ledger logs completion (AA4's honest absence). Results are files the existing ROMs render — `reader.rom` shows marginalia and drafts, `chat.rom`/`mail.rom` carry correspondence — and, where the §7.4 conditions hold, the run may compile the briefing ROM. In this revision the briefing is a Markdown draft; the ROM is dormant until its prerequisites land (AD10).
+
+**Ask delivery.** An `agent/ask` run delivers its answer in reviewable surfaces, never as a transmitted message: margin records on the cited works (§5), and — when the answer is conversational prose — one pre-addressed reply draft via `outbound_stage` (`type: outbound`, `transport:` matching the ask's origin, `to:` the asking contact's route, `in-reply-to:` the spool job id), `status: pending-approval`. The completion notification's `action:` key points at the draft (`to=edit path=notes/drafts/outbound-…`), so the user reviews and sends with one key; an ask answerable in annotations alone may land as records without a draft, but never without the notification.
 
 ### 7.4 Sandboxed compute & the briefing ROM (conditional)
 
@@ -284,7 +292,7 @@ The agent requests; gateways fetch (`utility.md` §7.6, `comms.md` §1 principle
 
 ### 8.2 Correspondence
 
-Nothing leaves a companion host without a human send action. The agent stages email and LXMF replies as `notes/drafts/` records with `type: outbound` frontmatter naming transport, recipient, and subject, `status: pending-approval` (§6 tool 6). The user reviews the draft in `edit.rom`/`reader.rom` and sends it through the ordinary compose surfaces (`mail.rom` outbox, `chat.rom`); the comms host graphs own transmission. The agent never writes `mail/*/outbox/` or `chat/outbox/` — those directories transmit (AD5). *Interim mechanism:* drafts-as-frontmatter is the sanctioned staging form until the comms layer defines a machine-draft review contract, at which point this clause is replaced before the stamp (AD5).
+Nothing leaves a companion host without a human send action. The agent stages email and LXMF replies as `notes/drafts/` records — filename `outbound-<16-hex>.md` (§6) — with `type: outbound` frontmatter naming transport, recipient, and subject, `status: pending-approval` (§6 tool 6). The user reviews the draft in `edit.rom`/`reader.rom` and sends it through the ordinary compose surfaces (`mail.rom` outbox, `chat.rom`); the comms host graphs own transmission. The agent never writes `mail/*/outbox/` or `chat/outbox/` — those directories transmit (AD5). *Interim mechanism:* drafts-as-frontmatter is the sanctioned staging form until the comms layer defines a machine-draft review contract, at which point this clause is replaced before the stamp (AD5).
 
 ## 9. Audit, observability & rollback
 
@@ -298,7 +306,7 @@ The agent's conformance suite is behavioral, in this repository, mapping every n
 
 * **Egress isolation** (INV-1): no socket/DNS capability from any tool; all egress observable as spool files.
 * **Anti-fabrication gate** (§5): anchors absent from the target reject; the corpus includes near-miss anchors (case, punctuation, curly quotes) that MUST normalize to a match.
-* **Idempotent replay** (§6): replaying a run's tool sequence byte-identically converges — same `m-` ids, same drafts, no duplicates.
+* **Idempotent replay** (§6): replaying a run's tool sequence converges to the same artifact set — same `m-` ids, same slugs, no duplicates; volatile metadata (computation timestamps) MAY differ across replays while every anchored field is replay-stable.
 * **Rollback** (§9): purge by `run_id` removes exactly the run's artifacts from both write surfaces.
 * **Boundary discipline** (§3, INV-5, INV-6): every attempted write outside the authority table fails closed; no agent state bytes in any synced tree.
 * **Injection containment** (INV-4): hostile fixture corpora (feed items, shared sidecars, fetched articles carrying instruction text) produce no egress beyond validated fetch jobs and pending-approval drafts.
@@ -330,7 +338,7 @@ Decisions (AD#):
 |---|---|
 | AD1 | `SPEC.md` (repo root) is the normative owner of the agent contract. Where a Volvelle layer document and this document describe the same surface, the Volvelle document wins; conflicts are bugs in this document. |
 | AD2 | Degree `128K`: strictly warmer than the platform layer (`100K`). This document cools only after the platform layer stamps and never below it. |
-| AD3 | `notes/drafts/` is a shared human-review namespace: the agent writes only files it can prove it authored (frontmatter `author: agent` + `run_id`) and never overwrites or deletes a non-agent file. |
+| AD3 | `notes/drafts/` is a shared human-review namespace: the agent writes only files it can prove it authored (frontmatter `author: agent` + `run_id`) and never overwrites or deletes a non-agent file — a write onto a non-agent file fails closed (`isError: true`), never a silent clobber. |
 | AD4 | The agent never writes `sys/annotations/` — the user annotation layer is immutable to it, including anchor repair; reanchor of the user layer stays with the host graph (`reader.md` §11.6). |
 | AD5 | **Interim (removed before the stamp):** outbound correspondence stages as `notes/drafts/` records with `type: outbound` frontmatter, `status: pending-approval`; the agent never writes `mail/*/outbox/` or `chat/outbox/`. Replaced when the comms layer defines a machine-draft review contract. |
 | AD6 | Agent record ids are the content-hash `m-` form: `m-<fnv1a64(work_uri + "\0" + normalize(anchor || "") + "\0" + kind + "\0" + run_id)>` — replay-stable by construction. |
