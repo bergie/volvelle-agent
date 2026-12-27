@@ -27,6 +27,16 @@ Execute ERROR -> IN RunDrop(core/Drop)
 Execute DRAINED -> POLL NotifyWatch(volvelle-agent/Watch)
 Execute DRAINED -> POLL FetchWatch(volvelle-agent/Watch)
 
+# The fulfillment line (§7.6): read-later arrivals match against the
+# outstanding fetch entries by URL fingerprint; the first match derives
+# the parent run's one follow-up within the depth budget, and
+# user-originated fulfillments warm their domains (§8.1 E1′).
+Execute DRAINED -> POLL Fulfill(volvelle-agent/Fulfill)
+Fulfill DERIVED -> IN FulfillDrop(core/Drop)
+Fulfill FULFILLED -> IN FulfillDrop(core/Drop)
+Fulfill ERROR -> IN FulfillDrop(core/Drop)
+Fulfill COUNT -> IN FulfillDrop(core/Drop)
+
 # The notify line: the agent's own spool/out/notify requests, consumed
 # and materialized into notify/new/.
 'notify' -> PORT NotifyWatch(volvelle-agent/Watch)

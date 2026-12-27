@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 
 import { createComponent as createExecute } from '../components/agent/Execute.js'
+import { createComponent as createFulfill } from '../components/agent/Fulfill.js'
 import { createComponent as createMaterialize } from '../components/agent/MaterializeNotify.js'
 import { createComponent as createPublish } from '../components/mailbox/Publish.js'
 import { createComponent as createWatch } from '../components/mailbox/Watch.js'
@@ -134,6 +135,15 @@ async function boot() {
 	})
 	loader.registerComponent('volvelle-agent', 'MaterializeNotify', {
 		getComponent: () => createMaterialize({ fs: notifyFs }),
+	})
+	loader.registerComponent('volvelle-agent', 'Fulfill', {
+		getComponent: () =>
+			createFulfill({
+				fs: readerFs,
+				agentFs,
+				state,
+				readLedger: () => [],
+			}),
 	})
 	loader.registerComponent('volvelle-agent', 'Publish', {
 		getComponent: () => createPublish({ fs: readerFs }),

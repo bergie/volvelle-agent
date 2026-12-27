@@ -20,7 +20,7 @@
 //   node bin/agent.js [--root <agent working root>] [--map <json>]
 //       [--map-file <path>] [--state-dir <dir>] [--once]
 //       [--interval-ms <ms>] [--trigger <t>] [--engine <id>]
-//       [--ledger <path>]
+//       [--ledger <path>] [--rollback <run_id>]
 
 // @ts-check
 
@@ -33,7 +33,9 @@ import { createPiEngine } from '../lib/engines/pi.js'
 import { createStubEngine } from '../lib/engines/stub.js'
 import { NodeFs } from '../lib/node-fs.js'
 import { loadPrompts } from '../lib/prompts.js'
+import { appendRollbackRow, rollback } from '../lib/rollback.js'
 import { loadSchemas } from '../lib/schemas.js'
+import { readRows } from '../lib/ledger.js'
 import { createState } from '../lib/state.js'
 
 const { values } = parseArgs({
@@ -47,6 +49,7 @@ const { values } = parseArgs({
 		trigger: { type: 'string', default: 'device' },
 		engine: { type: 'string', default: 'stub' },
 		ledger: { type: 'string' },
+		rollback: { type: 'string' },
 	},
 })
 
@@ -109,6 +112,16 @@ const runCycle = () =>
 			identity: 'local',
 		},
 	})
+
+if (values.rollback !== undefined) {
+	// Deterministic rollback (§9): purge the run's chain by run_id. The
+	// purge is harness-side (SD7 interim) until the VM runner lands; the
+	// ledger row records it either way.
+	const report = rollback({ fs, state, stateFs, ledgerPath, runId: values.rollback, log: (line) => console.error(line) })
+	appendRollbackRow(stateFs, ledgerPath, values.rollback, report)
+	console.error(`agent: rolled back ${values.rollback}: ${report.purged.length} purged, ${report.quarantined.length} quarantined`)
+	process.exit(0)
+}
 
 if (values.once) {
 	const { taken, malformed, runs } = await runCycle()

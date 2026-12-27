@@ -31,6 +31,7 @@ import { createNodeModulesRegistry, loadGraphFile } from '@noflo/loader-node'
 import * as noflo from '@noflo/noflo'
 
 import { createComponent as createExecute } from '../components/agent/Execute.js'
+import { createComponent as createFulfill } from '../components/agent/Fulfill.js'
 import { createComponent as createMaterialize } from '../components/agent/MaterializeNotify.js'
 import { createComponent as createWatch } from '../components/mailbox/Watch.js'
 import { createComponent as createPublish } from '../components/mailbox/Publish.js'
@@ -40,6 +41,7 @@ import { createStubEngine } from '../lib/engines/stub.js'
 import { NodeFs } from '../lib/node-fs.js'
 import { loadPrompts } from '../lib/prompts.js'
 import { loadSchemas } from '../lib/schemas.js'
+import { readRows } from '../lib/ledger.js'
 import { createState } from '../lib/state.js'
 
 const moduleDir = fileURLToPath(new URL('..', import.meta.url))
@@ -106,6 +108,8 @@ loader.registerComponent('volvelle-agent', 'Execute', {
 			trigger: values.trigger,
 			resolveOwner,
 			log: (line) => console.log(line),
+			readLedger: () => readRows(stateFs, ledgerPath),
+
 			harnessDeps: {
 				fs,
 				root,
@@ -127,6 +131,16 @@ loader.registerComponent('volvelle-agent', 'Execute', {
 })
 loader.registerComponent('volvelle-agent', 'Watch', {
 	getComponent: () => createWatch({ fs }),
+})
+loader.registerComponent('volvelle-agent', 'Fulfill', {
+	getComponent: () =>
+		createFulfill({
+			fs: readerFs,
+			agentFs: fs,
+			state,
+			readLedger: () => readRows(stateFs, ledgerPath),
+			log: (line) => console.log(line),
+		}),
 })
 loader.registerComponent('volvelle-agent', 'MaterializeNotify', {
 	getComponent: () => createMaterialize({ fs: notifyFs }),
