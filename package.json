@@ -4,6 +4,10 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "sync-schemas": "node scripts/sync-schemas.mjs"
+    "sync-schemas": "node scripts/sync-schemas.mjs",
+    "agent": "node bin/agent.js"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
