@@ -1,23 +1,49 @@
 // SPDX-License-Identifier: EUPL-1.2
-// The toolbin: the sandboxed VM runner over the committed tool ROMs
-// (SPEC.md §6, AD20). check.rom is the check-before-place second
-// authority; probe-copy.rom is the File-device probe. The .rom files
-// are assembled from the sibling .tal sources (check.tal, md.tal,
-// verify.tal, scan.tal, text.tal); a source change re-assembles them
-// with the uxn toolchain before the behavioral contract below runs.
-// The runner's core (STZ2/STR2/LDZ2/LDR2 short stores, STA byte mode,
-// DEO2 single-hook delivery) is pinned by test/vm.test.js.
+// The toolbin: the sandboxed VM runner over the tool ROMs (SPEC.md §6,
+// AD20). check.rom is the check-before-place second authority;
+// probe-copy.rom is the File-device probe. Both assemble fresh from the
+// .tal sources (check.tal, md.tal, verify.tal, scan.tal, text.tal) with
+// the @meri-imperiumi/pi-uxn toolchain (EUPL-1.2); the committed .rom
+// artifacts must stay byte-identical — regenerate with
+// `npm run build:roms` after a source change. The runner's core
+// (STZ2/STR2/LDZ2/LDR2 short stores, STA byte mode, DEO2 single-hook
+// delivery) is pinned by test/vm.test.js.
 
 // @ts-check
 
-import { test } from 'node:test'
+import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { assemble } from '@meri-imperiumi/pi-uxn/src/assembler.js'
 import { createVmRunner, DEFAULTS } from '../lib/vm/runner.js'
 import { NodeFs } from '../lib/node-fs.js'
 
+const root = dirname(dirname(fileURLToPath(import.meta.url)))
+
+/** @type {Uint8Array} */
+let checkRom
+/** @type {Uint8Array} */
+let probeRom
+
+before(async () => {
+	/** @param {string} name @returns {Promise<Uint8Array>} */
+	const build = async (name) => {
+		/** @type {any} */
+		const result = await assemble(join(root, 'toolbin', `${name}.tal`))
+		assert.ok(result.ok, `${name}.tal: ${JSON.stringify(result.errors ?? [])}`)
+		return new Uint8Array(readFileSync(result.romPath))
+	}
+	checkRom = await build('check')
+	probeRom = await build('probe-copy')
+	// the committed artifacts never drift from the sources
+	assert.deepEqual(Buffer.from(checkRom), readFileSync(join(root, 'toolbin', 'check.rom')))
+	assert.deepEqual(Buffer.from(probeRom), readFileSync(join(root, 'toolbin', 'probe-copy.rom')))
+})
+
+const runner = createVmRunner({ fs: new NodeFs(tmpdir()) })
 /**
  * Stage a fresh sandbox dir with an `input` file.
  *
@@ -39,10 +65,6 @@ test('the runner default caps match SPEC.md §6', () => {
 
 /** The spool-message sample that must pass. */
 const MSG_OK = 'schema: agent/review\nid: 00000001\n\nnote: hello world\n--end--\n'
-
-const checkRom = new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url)))
-const probeRom = new Uint8Array(readFileSync(new URL('../toolbin/probe-copy.rom', import.meta.url)))
-const runner = createVmRunner({ fs: new NodeFs(tmpdir()) })
 
 /** @param {string} dir absolute sandbox dir @returns {string} its basename under the fs root */
 const base = (dir) => dir.slice(tmpdir().length + 1)

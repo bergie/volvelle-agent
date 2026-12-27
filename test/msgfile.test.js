@@ -23,6 +23,17 @@ test('missing --end-- terminator rejects', () => {
 	assert.equal(parse('schema: agent/review\n\nscope: annotations\n').ok, false)
 })
 
+test('field lines without the key: value space separator reject', () => {
+	// vector parity with the gateway: a missing separator must never be
+	// accepted with the value's first character silently dropped
+	for (const line of ['id:00000001', 'id :00000001', 'id:']) {
+		const parsed = parse(`schema: agent/review\n\n${line}\n--end--\n`)
+		assert.equal(parsed.ok, false, line)
+		assert.match(parsed.reason ?? '', /expected key: value/)
+	}
+	assert.deepEqual(parse('schema: agent/review\n\nnote: \n--end--\n').value?.body, { note: '' })
+})
+
 test('oversized message rejects on bytes, before parsing', () => {
 	const bytes = encoder.encode('schema: agent/review\n\n' + 'x'.repeat(MSG_MAX_BYTES) + '\n--end--\n')
 	const parsed = parseMsgFile(bytes, 'test')

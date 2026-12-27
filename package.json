@@ -1,30 +1,34 @@
 {
-  "name": "volvelle-agent",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "test": "node --test",
-    "sync-schemas": "node scripts/sync-schemas.mjs",
-    "agent": "node bin/agent.js",
-    "graph": "node bin/agent-graph.js"
-  },
-  "engines": {
-    "node": ">=22"
-  },
-  "description": "Volvelle agent assistant: the companion-host agent harness (spool-driven runs, uxn tool VM, NoFlo integration graph)",
-  "keywords": [
-    "noflo",
-    "volvelle",
-    "agent",
-    "uxn"
-  ],
-  "noflo": {
-    "icon": "lightbulb"
-  },
-  "dependencies": {
-    "@noflo/assembly": "^2.0.0-alpha.17",
-    "@noflo/core": "^2.0.0-alpha.1",
-    "@noflo/loader-node": "^2.0.0-alpha.17",
-    "@noflo/noflo": "^2.0.0-alpha.17"
-  }
+	"name": "volvelle-agent",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "node --test",
+		"sync-schemas": "node scripts/sync-schemas.mjs",
+		"agent": "node bin/agent.js",
+		"graph": "node bin/agent-graph.js",
+		"build:roms": "node scripts/build-roms.mjs"
+	},
+	"engines": {
+		"node": ">=22"
+	},
+	"description": "Volvelle agent assistant: the companion-host agent harness (spool-driven runs, uxn tool VM, NoFlo integration graph)",
+	"keywords": [
+		"noflo",
+		"volvelle",
+		"agent",
+		"uxn"
+	],
+	"noflo": {
+		"icon": "lightbulb"
+	},
+	"dependencies": {
+		"@noflo/assembly": "^2.0.0-alpha.17",
+		"@noflo/core": "^2.0.0-alpha.1",
+		"@noflo/loader-node": "^2.0.0-alpha.17",
+		"@noflo/noflo": "^2.0.0-alpha.17"
+	},
+	"devDependencies": {
+		"@meri-imperiumi/pi-uxn": "^0.7.3"
+	}
 }
