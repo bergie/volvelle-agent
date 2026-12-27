@@ -8,6 +8,8 @@ import { test } from 'node:test'
 
 import { makeCollector } from '../lib/collect.js'
 import { createStubEngine } from '../lib/engines/stub.js'
+import { loadPrompts } from '../lib/prompts.js'
+import { loadSchemas } from '../lib/schemas.js'
 import { MemoryFs } from '../lib/fs-port.js'
 import { fingerprint, submissionId } from '../lib/ids.js'
 import { COLUMNS } from '../lib/ledger.js'
@@ -32,11 +34,23 @@ function harness(options = {}) {
 	// a fixture annotation sidecar: a fresh store's watermark reads as the
 	// epoch, so a run over it collects the open question and advances
 	fs.write('sys/annotations/rfc.rec', encoder.encode('id: h-0123456789abcdef\n\nkind: question\n'))
+	const prompts = loadPrompts(new URL('../prompts', import.meta.url).pathname)
+	const schemas = loadSchemas(new URL('../schemas', import.meta.url).pathname)
 	return {
 		fs,
 		root: options.root ?? 'apps/agent',
 		state,
 		collector: makeCollector({ fs, map: options.map ?? { annotations: 'sys/annotations' } }),
+		prompts,
+		schemas,
+		place: async ({ path, bytes }) => {
+			// the runner interface — the DEFAULT stages into the run's own
+			// scratch (SD7, interim); the VM runner consumes (slice 3)
+			const staged = `scratch/${path.split('/').pop()}`
+			fs.write(staged, bytes)
+			return { ok: true, output: { path: staged }, staged: { path: staged, verb: 'placement' } }
+		},
+		identity: 'local',
 		engine: options.engine === undefined
 			? (typeof options.engineExecute === 'function'
 					? { id: options.engineId ?? 'spy/0', execute: options.engineExecute }

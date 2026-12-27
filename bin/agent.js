@@ -23,10 +23,13 @@ import { parseArgs } from 'node:util'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { makeCollector } from '../lib/collect.js'
+import { createPiEngine } from '../lib/engines/pi.js'
 import { createStubEngine } from '../lib/engines/stub.js'
 import { fingerprint, submissionId } from '../lib/ids.js'
 import { appendRow, readRows } from '../lib/ledger.js'
+import { loadPrompts } from '../lib/prompts.js'
 import { NodeFs } from '../lib/node-fs.js'
+import { loadSchemas } from '../lib/schemas.js'
 import { executeRun } from '../lib/runs.js'
 import { createState } from '../lib/state.js'
 import { drainRoute } from '../lib/spool.js'
@@ -53,7 +56,12 @@ const ledgerPath = values.ledger ? resolve(values.ledger) : join(stateDir, 'ledg
 const fs = new NodeFs(root)
 const stateFs = new NodeFs(stateDir)
 const state = createState(stateFs)
-const engine = createStubEngine()
+// the prompt assets and schemas ship with the agent, not the store —
+// resolved from the module, the same way the tests load them
+const assets = new URL('../', import.meta.url).pathname
+const prompts = loadPrompts(join(assets, 'prompts'))
+const schemas = loadSchemas(join(assets, 'schemas'))
+const engine = values.engine === 'pi' ? createPiEngine() : createStubEngine()
 /** @type {Record<string, string>} */
 const map = values['map-file']
 	? JSON.parse(readFileSync(resolve(values['map-file']), 'utf8'))
@@ -99,7 +107,9 @@ function record(row, reason) {
  * @param {Record<string, unknown>} outcome
  * @returns {outcome is { status: string, reason?: string }}
  */
-const isTombstone = (outcome) => typeof /** @type {any} */ (outcome).status === 'string'
+const isTombstone = (outcome) =>
+	typeof /** @type {any} */ (outcome).status === 'string' &&
+	/** @type {any} */ (outcome).run_id === undefined
 
 /**
  * One drain cycle.
@@ -118,6 +128,16 @@ async function cycle() {
 				state,
 				collector,
 				engine,
+				schemas,
+				prompts,
+				place: async ({ path, bytes }) => {
+					// the runner interface — the DEFAULT stages into the run's own
+					// scratch (SD7, interim); the VM runner consumes (slice 3)
+					const staged = `${root}/scratch/${path.replace(/^[a-z]+\//, '')}`
+					fs.write(staged, bytes)
+					return { ok: true, output: { path: staged }, staged: { path: staged, verb: 'placement' } }
+				},
+				identity: 'local',
 			},
 			{
 				file: job.file,
