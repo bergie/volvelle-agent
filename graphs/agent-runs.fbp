@@ -1,0 +1,53 @@
+# Agent integration line (volvelle-agent prototype)
+#
+# The AD13 integration runtime: drains the agent's spool/in/agent route
+# (the run jobs), hands each job to the harness's drain cycle, relays the
+# agent's fetch egress to the reader bundle's spool/out/fetch route (§3:
+# the agent's only fetch egress is append access to the reader's route),
+# and materializes the agent's platform/notify requests into the host's
+# notify/new/ Maildir with the notifications.md duties applied.
+#
+# FBP DSL per docs/file_formats.md §4.4. The agent-graph components
+# (volvelle-agent/Execute, volvelle-agent/MaterializeNotify) are the A19
+# recorded deviations that restrict this graph to NoFlo hosts; mailbox/
+# Watch and mailbox/Publish are the audited components. All three lines'
+# filesystem ports are injected at boot (bin/agent-graph.js): the agent
+# working root, the reader bundle working root, and the notify root.
+
+# The run line: one poll is one drain cycle; ledger rows surface for the
+# boot's log. Execute drains with raw-byte fidelity (fingerprints), so it
+# does not go through mailbox/Watch. Its route and harness deps inject
+# at boot (bin/agent-graph.js), not through the graph. The completed
+# cycle bangs the egress lines' polls: the notify and fetch relays run
+# after the runs that staged their requests. The Drop edges drain the
+# summary sockets.
+Execute(volvelle-agent/Execute) COUNT -> IN RunDrop(core/Drop)
+Execute ROW -> IN RunRowDrop(core/Drop)
+Execute ERROR -> IN RunDrop(core/Drop)
+Execute DRAINED -> POLL NotifyWatch(volvelle-agent/Watch)
+Execute DRAINED -> POLL FetchWatch(volvelle-agent/Watch)
+
+# The notify line: the agent's own spool/out/notify requests, consumed
+# and materialized into notify/new/.
+'notify' -> PORT NotifyWatch(volvelle-agent/Watch)
+'platform/notify' -> SCHEMA NotifyWatch(volvelle-agent/Watch)
+NotifyWatch RECORD -> RECORD Materialize(volvelle-agent/MaterializeNotify)
+NotifyWatch ERROR -> IN NotifyDrop(core/Drop)
+NotifyWatch EMPTY -> IN NotifyDrop(core/Drop)
+Materialize ERROR -> IN NotifyDrop(core/Drop)
+
+# The fetch relay: the agent's spool/out/fetch jobs append to the reader
+# bundle's spool/out/fetch, the route the intake line drains (reader.md
+# §9.1). The job record passes through as decoded.
+'fetch' -> PORT FetchWatch(volvelle-agent/Watch)
+FetchWatch RECORD -> RECORD FetchPublish(volvelle-agent/Publish)
+'fetch' -> PORT FetchPublish(volvelle-agent/Publish)
+'out' -> SIDE FetchPublish(volvelle-agent/Publish)
+FetchWatch ERROR -> IN FetchDrop(core/Drop)
+FetchWatch EMPTY -> IN FetchDrop(core/Drop)
+FetchPublish ERROR -> IN FetchDrop(core/Drop)
+
+INPORT=Execute.POLL:poll
+OUTPORT=Execute.COUNT:count
+OUTPORT=Execute.ROW:row
+OUTPORT=Execute.ERROR:error
