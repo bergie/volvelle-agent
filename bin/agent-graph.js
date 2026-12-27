@@ -36,6 +36,7 @@ import { createComponent as createMaterialize } from '../components/agent/Materi
 import { createComponent as createWatch } from '../components/mailbox/Watch.js'
 import { createComponent as createPublish } from '../components/mailbox/Publish.js'
 import { makeCollector } from '../lib/collect.js'
+import { createChecker } from '../lib/check.js'
 import { createPiEngine } from '../lib/engines/pi.js'
 import { createStubEngine } from '../lib/engines/stub.js'
 import { NodeFs } from '../lib/node-fs.js'
@@ -85,6 +86,9 @@ const map = values['map-file']
 		? JSON.parse(values.map)
 		: {}
 const collector = makeCollector({ fs, map })
+// the check-before-place gate (§6): check.rom runs inside the VM runner
+// over the agent working root; the tool ROM is the module's asset
+const checker = createChecker({ fs, rom: new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url))) })
 
 // Interim (slice 4): the local route is the owner's own tooling — RRCP
 // custody replaces this hook, whose authenticated transport sender is the
@@ -120,11 +124,12 @@ loader.registerComponent('volvelle-agent', 'Execute', {
 				prompts,
 				place: async ({ path, bytes }) => {
 					// the runner interface — the DEFAULT stages into the run's own
-					// scratch (SD7, interim); the VM runner consumes (slice 4)
+					// scratch (SD7, interim); write.rom places (AD19's toolbin)
 					const staged = `${root}/scratch/${path.replace(/^[a-z]+\//, '')}`
 					fs.write(staged, bytes)
 					return { ok: true, output: { path: staged }, staged: { path: staged, verb: 'placement' } }
 				},
+				check: checker.check,
 				identity: 'local',
 			},
 		}),

@@ -27,6 +27,8 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)))
 let checkRom
 /** @type {Uint8Array} */
 let probeRom
+/** @type {Uint8Array} */
+let purgeRom
 
 before(async () => {
 	/** @param {string} name @returns {Promise<Uint8Array>} */
@@ -38,9 +40,11 @@ before(async () => {
 	}
 	checkRom = await build('check')
 	probeRom = await build('probe-copy')
+	purgeRom = await build('purge')
 	// the committed artifacts never drift from the sources
 	assert.deepEqual(Buffer.from(checkRom), readFileSync(join(root, 'toolbin', 'check.rom')))
 	assert.deepEqual(Buffer.from(probeRom), readFileSync(join(root, 'toolbin', 'probe-copy.rom')))
+	assert.deepEqual(Buffer.from(purgeRom), readFileSync(join(root, 'toolbin', 'purge.rom')))
 })
 
 const runner = createVmRunner({ fs: new NodeFs(tmpdir()) })
@@ -181,8 +185,13 @@ test('the runner enforces the hard caps', () => {
 })
 
 test('containment: the runner refuses escaped and absolute scratch paths', () => {
-	assert.equal(runner.run({ rom: checkRom, dir: '', args: ['m'] }).ok, false)
-	assert.equal(runner.run({ rom: checkRom, dir: '.', args: ['m'] }).ok, false)
+	// the bound root itself is a legal sandbox for harness-driven
+	// operations (the rollback's purge); absolute and `..` never are
 	const escaped = runner.run({ rom: checkRom, dir: '../outside', args: ['m'] })
 	assert.equal(escaped.ok, false)
+	const absolute = runner.run({ rom: checkRom, dir: '/etc', args: ['m'] })
+	assert.equal(absolute.ok, false)
+	// a `..` segment inside an otherwise-relative dir refuses too
+	const traversed = runner.run({ rom: checkRom, dir: 'toolbin-cap/../escape', args: ['m'] })
+	assert.equal(traversed.ok, false)
 })

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { makeCollector } from '../lib/collect.js'
+import { createChecker } from '../lib/check.js'
 import { createStubEngine } from '../lib/engines/stub.js'
 import { loadPrompts } from '../lib/prompts.js'
 import { loadSchemas } from '../lib/schemas.js'
@@ -15,6 +16,10 @@ import { fingerprint, submissionId } from '../lib/ids.js'
 import { COLUMNS } from '../lib/ledger.js'
 import { executeRun } from '../lib/runs.js'
 import { createState } from '../lib/state.js'
+import { readFileSync } from 'node:fs'
+
+// the real check.rom gate (§6)
+const checkRom = new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url)))
 
 const encoder = new TextEncoder()
 const job = (extra = '') => ({
@@ -45,11 +50,12 @@ function harness(options = {}) {
 		schemas,
 		place: async ({ path, bytes }) => {
 			// the runner interface — the DEFAULT stages into the run's own
-			// scratch (SD7, interim); the VM runner consumes (slice 3)
+			// scratch (SD7, interim); write.rom places
 			const staged = `scratch/${path.split('/').pop()}`
 			fs.write(staged, bytes)
 			return { ok: true, output: { path: staged }, staged: { path: staged, verb: 'placement' } }
 		},
+		check: createChecker({ fs, rom: checkRom }).check,
 		identity: 'local',
 		engine: options.engine === undefined
 			? (typeof options.engineExecute === 'function'

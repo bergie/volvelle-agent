@@ -8,6 +8,12 @@ import { test } from 'node:test'
 
 import { loadSchemas } from '../lib/schemas.js'
 import { PROFILE_VERBS, createToolbelt } from '../lib/toolbelt.js'
+import { createChecker } from '../lib/check.js'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+// the real check.rom gate (§6): every placing verb runs the tool ROM
+const checkRom = new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url)))
 import { createState } from '../lib/state.js'
 import { MemoryFs } from '../lib/fs-port.js'
 
@@ -36,6 +42,7 @@ function harness(options = {}) {
 					fs.write(staged, bytes)
 					return { ok: true, output: { path: staged }, staged: { path: staged, verb: 'placement' } }
 				},
+				check: createChecker({ fs, rom: checkRom }).check,
 				pool: options.pool ?? [],
 				runId: options.runId ?? 'batch-20261210-09-0a1b',
 				engine: 'stub/0',

@@ -1,0 +1,20 @@
+( --- the byte primitives -------------------------------------------------- )
+
+( compare n bytes; 1 when equal )
+@memcmp ( a* b* n -- flag )
+	.v-n STZ
+	.v-b STZ2
+	.v-a STZ2
+	#01 .tmp STZ
+	&loop
+		.v-n LDZ #00 EQU ?&done
+		.v-a LDZ2 LDA .v-b LDZ2 LDA NEQ ?&diff
+		.v-a LDZ2 INC2 .v-a STZ2
+		.v-b LDZ2 INC2 .v-b STZ2
+		.v-n LDZ #01 SUB .v-n STZ
+		!&loop
+	&diff #00 .tmp STZ
+	&done
+		.tmp LDZ
+		JMP2r
+

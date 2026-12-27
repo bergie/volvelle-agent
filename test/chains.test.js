@@ -22,6 +22,12 @@ import { executeRun } from '../lib/runs.js'
 import { appendRollbackRow, rollback } from '../lib/rollback.js'
 import { createState } from '../lib/state.js'
 import { PROFILE_VERBS, createToolbelt } from '../lib/toolbelt.js'
+import { createChecker } from '../lib/check.js'
+import { readFileSync } from 'node:fs'
+
+// the real check.rom gate (§6) and the purge.rom the rollback runs
+const checkRom = new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url)))
+const purgeRom = new Uint8Array(readFileSync(new URL('../toolbin/purge.rom', import.meta.url)))
 
 const IP = noflo.IP
 
@@ -51,6 +57,7 @@ function harness(options = {}) {
 			fs.write(staged, bytes)
 			return { ok: true, output: { path: staged }, staged: { path: staged, verb: 'placement' } }
 		},
+		check: createChecker({ fs, rom: checkRom }).check,
 		identity: 'local',
 		resolveRecipient: () => null,
 		readLedger: options.readLedger,
@@ -118,7 +125,7 @@ test('the fan-out gate: the per-run fetch budget fails closed at the tool layer 
 	const state = createState(new MemoryFs())
 	const schemas = loadSchemas(new URL('../schemas', import.meta.url).pathname)
 	const toolbelt = createToolbelt(
-		{ fs, root: 'apps/agent', validate: schemas.compile, state, place: async () => ({ ok: true, output: {} }), pool: ['https://example.com/a', 'https://example.com/b', 'https://example.com/c'], runId: 'r', engine: 'stub/0', fetchBudget: 2 },
+		{ fs, root: 'apps/agent', validate: schemas.compile, state, place: async () => ({ ok: true, output: {} }), check: createChecker({ fs, rom: checkRom }).check, pool: ['https://example.com/a', 'https://example.com/b', 'https://example.com/c'], runId: 'r', engine: 'stub/0', fetchBudget: 2 },
 		PROFILE_VERBS['R-own'],
 	)
 	assert.equal((await toolbelt.fetchEnqueue({ url: 'https://example.com/a', reason: 'r' })).ok, true)
@@ -240,6 +247,7 @@ test('the E1′ autonomy scoping: a scoped run fetches only within warmed domain
 				validate: schemas.compile,
 				state,
 				place: async () => ({ ok: true, output: {} }),
+				check: createChecker({ fs, rom: checkRom }).check,
 				pool: ['https://fresh.example/article', 'https://warm.example/a', 'https://warm.example/b', 'urn:ietf:rfc:4838'],
 				runId: 'r',
 				engine: 'stub/0',
@@ -263,7 +271,7 @@ test('the E1′ autonomy scoping: a scoped run fetches only within warmed domain
 	assert.equal(pinned.ok, true)
 	// an unscoped run keeps full grounded autonomy (no E1′ gate)
 	const unscoped = createToolbelt(
-		{ fs, root: 'apps/agent', validate: schemas.compile, state, place: async () => ({ ok: true, output: {} }), pool: ['https://fresh.example/article'], runId: 'r', engine: 'stub/0', scoping: { scoped: false, warmed: [] } },
+		{ fs, root: 'apps/agent', validate: schemas.compile, state, place: async () => ({ ok: true, output: {} }), check: createChecker({ fs, rom: checkRom }).check, pool: ['https://fresh.example/article'], runId: 'r', engine: 'stub/0', scoping: { scoped: false, warmed: [] } },
 		PROFILE_VERBS['R-own'],
 	)
 	assert.equal((await unscoped.fetchEnqueue({ url: 'https://fresh.example/article', reason: 'r' })).ok, true)
@@ -323,7 +331,7 @@ test('rollback purges the chain by run_id and cascades via parent pointers (§9)
 	agentFs.write('sys/margin/notes/c.md.rec', encoder.encode('author: agent\nrun_id: unrelated\ncreated: 2026-01-01T00:00:00.000Z\n\nid: m-c\nkind: comment\nbody: x\n'))
 	agentFs.write('notes/drafts/d-root.md', encoder.encode('---\nauthor: agent\nrun_id: root-run\n---\n\n# Draft\n'))
 	agentFs.write('notes/drafts/human.md', encoder.encode('---\nauthor: human\n---\n\n# Human notes\n'))
-	const report = rollback({ fs: agentFs, state, stateFs, ledgerPath: 'ledger.tsv', runId: 'root-run' })
+	const report = rollback({ fs: agentFs, state, stateFs, ledgerPath: 'ledger.tsv', runId: 'root-run', rom: purgeRom })
 	assert.deepEqual(report.chain, ['root-run', 'derived-1', 'derived-2'])
 	assert.ok(report.purged.some((p) => p.includes('a.md.rec')))
 	assert.ok(report.purged.some((p) => p.includes('b.md.rec')))
@@ -343,7 +351,7 @@ test('rollback quarantines human-edited artifacts instead of deleting them (§9,
 	const original = '---\nauthor: agent\nrun_id: root-run\nstatus: draft\n---\n\n# Draft\n'
 	agentFs.write('notes/drafts/edited.md', encoder.encode(`${original}\n<!-- human edit -->\n`))
 	state.recordWrite('notes/drafts/edited.md', encoder.encode(original))
-	const report = rollback({ fs: agentFs, state, stateFs, ledgerPath: 'ledger.tsv', runId: 'root-run' })
+	const report = rollback({ fs: agentFs, state, stateFs, ledgerPath: 'ledger.tsv', runId: 'root-run', rom: purgeRom })
 	assert.deepEqual(report.purged, [])
 	assert.deepEqual(report.quarantined, ['notes/drafts/edited.md'])
 	// the quarantine holds the edited bytes under the state root
@@ -353,8 +361,20 @@ test('rollback quarantines human-edited artifacts instead of deleting them (§9,
 
 test('rollback refuses a run unknown to the ledger and appends its own row (§9)', () => {
 	const stateFs = new MemoryFs()
-	assert.throws(() => rollback({ fs: new MemoryFs(), state: createState(new MemoryFs()), stateFs, ledgerPath: 'ledger.tsv', runId: 'ghost' }), /not in the ledger/)
+	assert.throws(() => rollback({ fs: new MemoryFs(), state: createState(new MemoryFs()), stateFs, ledgerPath: 'ledger.tsv', runId: 'ghost', rom: purgeRom }), /not in the ledger/)
 	const row = appendRollbackRow(stateFs, 'ledger.tsv', 'root-run', { purged: 2, quarantined: 1 })
 	assert.equal(row.status, 'rolled-back')
 	assert.deepEqual(readRows(stateFs, 'ledger.tsv').length, 1)
+})
+
+test('rollback refuses to run without the purge ROM — the deletion is VM-mediated (§9, AD20)', () => {
+	const agentFs = new MemoryFs()
+	const stateFs = new MemoryFs()
+	const state = createState(stateFs)
+	appendRow(stateFs, 'ledger.tsv', { run_id: 'root-run', parent_run_id: '', status: 'done' })
+	agentFs.write('sys/margin/notes/a.md.rec', encoder.encode('author: agent\nrun_id: root-run\n\nid: m-a\nkind: comment\nbody: x\n'))
+	// no rom wired: the harness refuses to dispose of the tree itself —
+	// and nothing is removed
+	assert.throws(() => rollback({ fs: agentFs, state, stateFs, ledgerPath: 'ledger.tsv', runId: 'root-run' }), /purge.rom/)
+	assert.equal(agentFs.exists('sys/margin/notes/a.md.rec'), true)
 })

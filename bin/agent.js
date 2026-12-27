@@ -29,6 +29,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { cycle } from '../lib/cycle.js'
 import { makeCollector } from '../lib/collect.js'
+import { createChecker } from '../lib/check.js'
 import { createPiEngine } from '../lib/engines/pi.js'
 import { createStubEngine } from '../lib/engines/stub.js'
 import { NodeFs } from '../lib/node-fs.js'
@@ -83,6 +84,10 @@ const resolveOwner = () => true
 
 console.error(`volvelle-agent: root ${root}, state ${stateDir}, engine ${engine.id}`)
 
+// The check-before-place gate (§6): check.rom runs inside the VM runner
+// over the agent working root; the tool ROM itself is the module's asset.
+const checker = createChecker({ fs, rom: new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url))) })
+
 /** The shared drain cycle over this boot's configuration. */
 const runCycle = () =>
 	cycle({
@@ -104,20 +109,29 @@ const runCycle = () =>
 			prompts,
 			place: async ({ path, bytes }) => {
 				// the runner interface — the DEFAULT stages into the run's own
-				// scratch (SD7, interim); the VM runner consumes (slice 4)
+				// scratch (SD7, interim); write.rom places (AD19's toolbin)
 				const staged = `${root}/scratch/${path.replace(/^[a-z]+\//, '')}`
 				fs.write(staged, bytes)
 				return { ok: true, output: { path: staged }, staged: { path: staged, verb: 'placement' } }
 			},
+			check: checker.check,
 			identity: 'local',
 		},
 	})
 
 if (values.rollback !== undefined) {
 	// Deterministic rollback (§9): purge the run's chain by run_id. The
-	// purge is harness-side (SD7 interim) until the VM runner lands; the
-	// ledger row records it either way.
-	const report = rollback({ fs, state, stateFs, ledgerPath, runId: values.rollback, log: (line) => console.error(line) })
+	// deletion runs inside the VM runner through the toolbin's purge.rom;
+	// the ledger row records it either way.
+	const report = rollback({
+		fs,
+		state,
+		stateFs,
+		ledgerPath,
+		runId: values.rollback,
+		rom: new Uint8Array(readFileSync(new URL('../toolbin/purge.rom', import.meta.url))),
+		log: (line) => console.error(line),
+	})
 	appendRollbackRow(stateFs, ledgerPath, values.rollback, report)
 	console.error(`agent: rolled back ${values.rollback}: ${report.purged.length} purged, ${report.quarantined.length} quarantined`)
 	process.exit(0)

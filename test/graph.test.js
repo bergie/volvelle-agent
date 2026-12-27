@@ -19,10 +19,15 @@ import { createComponent as createMaterialize } from '../components/agent/Materi
 import { createComponent as createPublish } from '../components/mailbox/Publish.js'
 import { createComponent as createWatch } from '../components/mailbox/Watch.js'
 import { makeCollector } from '../lib/collect.js'
+import { createChecker } from '../lib/check.js'
 import { MemoryFs } from '../lib/fs-port.js'
 import { loadPrompts } from '../lib/prompts.js'
 import { loadSchemas } from '../lib/schemas.js'
 import { createState } from '../lib/state.js'
+import { readFileSync } from 'node:fs'
+
+// the real check.rom gate (§6)
+const checkRom = new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url)))
 
 const moduleDir = fileURLToPath(new URL('..', import.meta.url))
 const prompts = loadPrompts(join(moduleDir, 'prompts'))
@@ -126,6 +131,7 @@ async function boot() {
 						agentFs.write(staged, bytes)
 						return { ok: true, output: { path: staged }, staged: { path: staged, verb: 'placement' } }
 					},
+					check: createChecker({ fs: agentFs, rom: checkRom }).check,
 					identity: 'local',
 				},
 			}),

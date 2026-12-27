@@ -192,4 +192,5 @@
 @meta 00
 	"Check 0a "Toolbin-grammar-checker 0a 00
 
+~toolbin/memcmp.tal
 ~toolbin/scan.tal

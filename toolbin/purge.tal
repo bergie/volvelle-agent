@@ -1,0 +1,172 @@
+( purge.tal — the §9 rollback's VM-mediated purge, AD19's reviewed )
+( toolbin amendment: the destructive half of rollback executes inside )
+( the sandboxed VM runner, never host-side code. The harness computes )
+( the plan — chain classification and the AD3 quarantine preservation )
+( live in the ledger and the host-internal state root, outside every )
+( ROM-visible tree — then runs this ROM over the working root itself: )
+( console arg 1 = the plan path, each plan line `purge <path>` or )
+( `quarantine <path>` (the harness preserved the bytes already), the )
+( ROM deleting each named file through the File device and reporting )
+( `purged <path>` / `quarantined <path>` lines on the console. A )
+( malformed plan line reports `malformed` and halts through )
+( System/state 01; a completed purge halts 00. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+
+|0000
+
+@ptr $2 ( -- addr : the plan's scan cursor )
+@end $2 ( -- addr : the plan's bound )
+@len $2 ( -- addr : the staged plan's byte count )
+@rpos $2 ( -- addr : the staged-read cursor )
+@line-start $2 ( -- addr : the current plan line's start )
+@line-end $2 ( -- addr : the current plan line's end )
+@pcur $2 ( -- addr : the path copy's write cursor )
+@tmp $2 ( -- addr : shared temp )
+@tmp2 $2 ( -- addr : shared temp )
+@v-a $2 ( -- addr : memcmp's left operand )
+@v-b $2 ( -- addr : memcmp's right operand )
+@v-n $1 ( -- addr : memcmp's byte count )
+
+|6000
+
+@buf $2000 ( -- addr : the staged plan, 8 KiB cap )
+@plan-path $80 ( -- addr : the plan path from the console args, zero-terminated )
+@line-path $100 ( -- addr : the current line's path, zero-terminated )
+
+|0100
+	;meta #06 DEO2
+	;main JSR2
+	BRK
+
+@main ( -> )
+	;read-arg JSR2
+	;read-plan JSR2
+	;walk-plan JSR2
+	( the completed purge halts 00 )
+	#00 .System/state DEO
+	JMP2r
+
+( read the plan path from the console args into plan-path: the uxn2 )
+( convention's characters, the stream's 0 or newline ending it )
+@read-arg ( -> )
+	;plan-path .pcur STZ2
+	&loop
+		.Console/read DEI
+		DUP #00 EQU ?&done
+		DUP #0a EQU ?&done
+		( store the char, advance the cursor )
+		.pcur LDZ2 STA
+		.pcur LDZ2 INC2 .pcur STZ2
+		!&loop
+	&done POP
+	( the zero terminator )
+	#00 .pcur LDZ2 STA
+		JMP2r
+
+( stage the plan file into the buffer, chunk by chunk )
+@read-plan ( -> )
+	#0000 .rpos STZ2
+	;plan-path .File1/name DEO2
+	#0800 .File1/length DEO2
+	&loop
+		( the chunk lands at buf+rpos )
+		;buf .rpos LDZ2 ADD2 .File1/read DEO2
+		.File1/success DEI2
+		DUP2 #0000 EQU2 ?&done
+		.rpos LDZ2 ADD2 .rpos STZ2
+		!&loop
+	&done POP2
+	.rpos LDZ2 .len STZ2
+	;buf .len LDZ2 ADD2 .end STZ2
+		JMP2r
+
+( walk the plan's lines, deleting each named file through the File )
+( device; the report rides the console )
+@walk-plan ( -> )
+	;buf .ptr STZ2
+	&outer
+		.ptr LDZ2 .line-start STZ2
+		&inner
+			.ptr LDZ2 .end LDZ2 EQU2 ?&line-done
+			.ptr LDZ2 LDA #0a EQU ?&line-done
+			.ptr LDZ2 INC2 .ptr STZ2
+			!&inner
+		&line-done
+		.ptr LDZ2 .line-end STZ2
+		( an empty line skips )
+		.line-start LDZ2 .line-end LDZ2 EQU2 ?&advance
+		( the verb word )
+		.line-start LDZ2 ;str-purge #06 ;memcmp JSR2 ?&is-purge
+		.line-start LDZ2 ;str-quar #0b ;memcmp JSR2 ?&is-quar
+		( neither verb: the malformed line halts the purge )
+		;str-malformed ;emit JSR2
+		#01 .System/state DEO
+		JMP2r
+	&is-purge
+		#06 .tmp STZ
+		;str-purged .tmp2 STZ2
+		!&execute
+	&is-quar
+		#0b .tmp STZ
+		;str-quarred .tmp2 STZ2
+	&execute
+		( the copy: the source rides the walk cursor past the verb word, the destination is line-path )
+		.line-start LDZ2 .tmp LDZ #00 SWP ADD2 .ptr STZ2
+		;line-path .pcur STZ2
+		&copy
+			.ptr LDZ2 .line-end LDZ2 EQU2 ?&copied
+			.ptr LDZ2 LDA .pcur LDZ2 STA
+			.ptr LDZ2 INC2 .ptr STZ2
+			.pcur LDZ2 INC2 .pcur STZ2
+			!&copy
+		&copied
+		#00 .pcur LDZ2 STA
+		( the delete: name then the delete port's write )
+		;line-path .File1/name DEO2
+		#01 .File1/delete DEO
+		( the success byte: 0 = missing or outside the sandbox — reported, never claimed as done )
+		.File1/success DEI2
+		#0000 EQU2 ?&skip
+		( the report: the verb's word, the path, the newline )
+		.tmp2 LDZ2 ;emit JSR2
+		;line-path ;emit JSR2
+		#0a .Console/write DEO
+		!&advance
+	&skip
+		;str-skipped ;emit JSR2
+		;line-path ;emit JSR2
+		#0a .Console/write DEO
+	&advance
+		.ptr LDZ2 .end LDZ2 EQU2 ?&at-end
+		.ptr LDZ2 INC2 .ptr STZ2
+		.ptr LDZ2 .end LDZ2 LTH2 ?&outer
+	&at-end
+		JMP2r
+
+( print a zero-terminated string to the console )
+@emit ( ptr* -- )
+	&loop
+		LDAk ?&more
+		POP2
+		JMP2r
+	&more
+		LDAk .Console/write DEO
+		INC2
+		!&loop
+
+( --- the constants -------------------------------------------------------- )
+
+@str-purge "purge 20 00
+@str-quar "quarantine 20 00
+@str-purged "purged 20 00
+@str-quarred "quarantined 20 00
+@str-skipped "skipped 20 00
+@str-malformed "malformed 00
+
+@meta 00
+	"Purge 0a "Toolbin-rollback-purge 0a 00
+
+~toolbin/memcmp.tal
