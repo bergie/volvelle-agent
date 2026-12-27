@@ -1,0 +1,39 @@
+( copy.tal — the File-device probe: read input, write output, halt. )
+( The tool-ROM contract's smallest honest flow: staged file in, staged )
+( file out, console text reporting the byte count. )
+
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+
+|0000
+
+@buffer $400 ( -- addr : the staged transfer buffer )
+
+|0100
+	;meta #06 DEO2
+
+@on-reset ( -> )
+	;input-path .File1/name DEO2
+	#0400 .File1/length DEO2
+	;buffer .File1/read DEO2
+	;output-path .File2/name DEO2
+	.File1/success DEI2 .File2/length DEO2
+	;buffer .File2/write DEO2
+	;report print
+	BRK
+
+@print ( addr* -- )
+	&loop
+		LDAk .Console/write DEO
+		INC2
+		LDAk ?&loop
+		POP2
+		JMP2r
+
+@input-path "input 00
+@output-path "output 00
+@report "copied 0a 00
+
+@meta 00
+	"Copy 0a "File-device-probe 0a 00

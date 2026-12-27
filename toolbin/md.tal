@@ -1,0 +1,194 @@
+( check-md.tal — the agent-draft Markdown validator, SPEC.md §6
+  check-before-place: frontmatter keys, body safety — no raw HTML, no
+  transclusions, no remote-reference images, no executable fences. )
+
+@check-md ( buf* len* -- reason* )
+	.len STZ2
+	.ptr STZ2
+	.len LDZ2 #4000 GTH2 ?&size
+	.ptr LDZ2 .len LDZ2 ADD2 .end STZ2
+	( the frontmatter opens the file: ---\n )
+	;buf ;str-dashes #04 ;memcmp JSR2
+	#00 EQU ?&front
+	( the closing \n---\n somewhere after the opening )
+	;buf INC2 .end LDZ2 ;str-close #05 ;contains JSR2
+	#00 EQU ?&front
+	( the required keys over the file )
+	#00 .keys STZ
+	;buf .end LDZ2 ;scan-keys JSR2
+	.keys LDZ #1f NEQ ?&keys
+	( the body: from after the opening dashes to the end )
+	;buf #0004 ADD2 .end LDZ2 ;body-ok JSR2
+	#00 EQU ?&body
+		#0000
+		JMP2r
+	&size
+		;reason-size
+		JMP2r
+	&front
+		;reason-front
+		JMP2r
+	&keys
+		;reason-keys
+		JMP2r
+	&body
+		;reason-body
+		JMP2r
+
+( --- the line walkers ----------------------------------------------------- )
+
+( walk the lines of [from, to); returns 1 when every line passes. A )
+( line passes when it is empty, a continuation (a leading space), or a )
+( field: a colon with a space after it, or a tab row (key:\t...). )
+@scan-keys ( from* to* -- )
+	.end STZ2
+	.ptr STZ2
+	&outer
+		.ptr LDZ2 .line-start STZ2
+		&inner
+			.ptr LDZ2 .end LDZ2 GTH2 ?&line-done
+			.ptr LDZ2 LDA #0a EQU ?&line-done
+			.ptr LDZ2 INC2 .ptr STZ2
+			!&inner
+		&line-done
+		( the key checks: memcmp at the line's start )
+		.line-start LDZ2 ;str-key-author #07 ;memcmp JSR2 ?&k-author
+		.line-start LDZ2 ;str-key-run #07 ;memcmp JSR2 ?&k-run
+		.line-start LDZ2 ;str-key-status #07 ;memcmp JSR2 ?&k-status
+		.line-start LDZ2 ;str-key-computed #0c ;memcmp JSR2 ?&k-computed
+		.line-start LDZ2 ;str-key-sources #08 ;memcmp JSR2 ?&k-sources
+		!&advance
+		&k-author
+			.keys LDZ #01 ORA .keys STZ
+			!&advance
+		&k-run
+			.keys LDZ #02 ORA .keys STZ
+			!&advance
+		&k-status
+			.keys LDZ #04 ORA .keys STZ
+			!&advance
+		&k-computed
+			.keys LDZ #08 ORA .keys STZ
+			!&advance
+		&k-sources
+			.keys LDZ #10 ORA .keys STZ
+		&advance
+		.ptr LDZ2 .end LDZ2 EQU2 ?&at-end
+		.ptr LDZ2 INC2 .ptr STZ2
+		.ptr LDZ2 .end LDZ2 LTH2 ?&outer
+	&at-end
+		JMP2r
+
+( the schema header check: 1 when a line starts with schema: )
+@body-ok ( from* to* -- flag )
+	.end STZ2
+	.ptr STZ2
+	( the transclusion and image patterns )
+	.ptr LDZ2 .end LDZ2 ;str-transclude #03 ;contains JSR2 ?&transclude
+	.ptr LDZ2 .end LDZ2 ;str-image #02 ;contains JSR2 ?&image
+	( the fence check )
+	.ptr LDZ2 .end LDZ2 ;fences-ok JSR2
+	#00 EQU ?&fence
+	&loop
+		.ptr LDZ2 .end LDZ2 LTH2 #00 EQU ?&ok
+		.ptr LDZ2 LDA
+		DUP #0a EQU ?&next
+		DUP #09 EQU ?&next
+		DUP #20 LTH ?&control
+		DUP #3c EQU ?&angle ( < )
+		POP ( the scanned char )
+		.ptr LDZ2 INC2 .ptr STZ2
+		!&loop
+	&next POP
+		.ptr LDZ2 INC2 .ptr STZ2
+		!&loop
+	&angle POP
+		( the byte after < must not start a tag; a < at the region's end has no follower )
+		.ptr LDZ2 INC2 .end LDZ2 LTH2 ?&tag-byte
+		!&no-html
+	&tag-byte
+		.ptr LDZ2 INC2 LDA
+		DUP #21 EQU ?&html ( <! — a comment or doctype )
+		DUP #2f EQU ?&html ( </ — a closing tag )
+		DUP #3f EQU ?&html ( <? — a processing instruction )
+		DUP #41 LTH ?&drop ( below A: punctuation, not a tag )
+		DUP #5b LTH ?&html ( A-Z )
+		DUP #61 LTH ?&drop ( bracket row — not tag openers )
+		DUP #7b LTH ?&html ( a-z )
+	&drop
+		POP ( the follower byte — not a tag opener )
+	&no-html
+		.ptr LDZ2 INC2 .ptr STZ2
+		!&loop
+	&control POP
+		#00
+		JMP2r
+	&html POP
+		#00
+		JMP2r
+	&transclude
+		#00
+		JMP2r
+	&image
+		#00
+		JMP2r
+	&fence
+		#00
+		JMP2r
+	&ok
+		#01
+		JMP2r
+
+( the fence check: 1 when no line opens an executable query-language )
+( fence — a line starting with three backticks whose word is dataview, )
+( dataviewjs, tasks, or js. )
+@fences-ok ( from* to* -- flag )
+	.f-end STZ2
+	.f-ptr STZ2
+	&outer
+		.f-ptr LDZ2 .line-start STZ2
+		&inner
+			.f-ptr LDZ2 .f-end LDZ2 GTH2 ?&line-done
+			.f-ptr LDZ2 LDA #0a EQU ?&line-done
+			.f-ptr LDZ2 INC2 .f-ptr STZ2
+			!&inner
+		&line-done
+		.f-ptr LDZ2 .line-end STZ2
+		( the fence line: the line starts with 60 60 60 )
+		.line-start LDZ2 ;str-fence #03 ;memcmp JSR2 ?&fence-line
+		!&advance
+		&fence-line
+			( the fence's word: the bytes [line+3, line-end) )
+			.line-start LDZ2 #0003 ADD2 .tmp STZ2
+			( the word's length — already a short )
+			.line-end LDZ2 .tmp LDZ2 SUB2 .tmp2 STZ2
+			( compare the word against the bad words by length )
+			.tmp2 LDZ2 #0008 EQU2 ?&w8
+			.tmp2 LDZ2 #000a EQU2 ?&w10
+			.tmp2 LDZ2 #0005 EQU2 ?&w5
+			.tmp2 LDZ2 #0002 EQU2 ?&w2
+			!&advance
+			&w8
+				.tmp LDZ2 ;str-dataview #08 ;memcmp JSR2 ?&bad
+				!&advance
+			&w10
+				.tmp LDZ2 ;str-dataviewjs #0a ;memcmp JSR2 ?&bad
+				!&advance
+			&w5
+				.tmp LDZ2 ;str-tasks #05 ;memcmp JSR2 ?&bad
+				!&advance
+			&w2
+				.tmp LDZ2 ;str-js #02 ;memcmp JSR2 ?&bad
+				!&advance
+			&bad
+				#00
+				JMP2r
+		&advance
+		.f-ptr LDZ2 .f-end LDZ2 EQU2 ?&at-end
+		.f-ptr LDZ2 INC2 .f-ptr STZ2
+		.f-ptr LDZ2 .f-end LDZ2 LTH2 ?&outer
+	&at-end
+		#01
+		JMP2r
+
+

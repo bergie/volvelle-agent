@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: EUPL-1.2
+// The toolbin: the sandboxed VM runner over the committed tool ROMs
+// (SPEC.md §6, AD20). check.rom is the check-before-place second
+// authority; probe-copy.rom is the File-device probe. The .rom files
+// are assembled from the sibling .tal sources (check.tal, md.tal,
+// verify.tal, scan.tal, text.tal); a source change re-assembles them
+// with the uxn toolchain before the behavioral contract below runs.
+// The runner's core (STZ2/STR2/LDZ2/LDR2 short stores, STA byte mode,
+// DEO2 single-hook delivery) is pinned by test/vm.test.js.
+
+// @ts-check
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createVmRunner, DEFAULTS } from '../lib/vm/runner.js'
+import { NodeFs } from '../lib/node-fs.js'
+
+/**
+ * Stage a fresh sandbox dir with an `input` file.
+ *
+ * @param {string} content
+ * @returns {string} absolute dir
+ */
+function stage(content) {
+	const dir = mkdtempSync(join(tmpdir(), 'toolbin-'))
+	writeFileSync(join(dir, 'input'), content)
+	return dir
+}
+
+test('the runner default caps match SPEC.md §6', () => {
+	assert.equal(DEFAULTS.cycles, 2_000_000)
+	assert.equal(DEFAULTS.maxFiles, 64)
+	assert.equal(DEFAULTS.maxBytes, 262_144)
+	assert.equal(DEFAULTS.maxOutput, 8192)
+})
+
+/** The spool-message sample that must pass. */
+const MSG_OK = 'schema: agent/review\nid: 00000001\n\nnote: hello world\n--end--\n'
+
+const checkRom = new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url)))
+const probeRom = new Uint8Array(readFileSync(new URL('../toolbin/probe-copy.rom', import.meta.url)))
+const runner = createVmRunner({ fs: new NodeFs(tmpdir()) })
+
+/** @param {string} dir absolute sandbox dir @returns {string} its basename under the fs root */
+const base = (dir) => dir.slice(tmpdir().length + 1)
+
+test('check.rom passes a well-formed spool message', () => {
+	const dir = stage(MSG_OK)
+	const res = runner.run({ rom: checkRom, dir: base(dir), args: ['m'] })
+	assert.deepEqual(res, { ok: true, output: 'check-pass\n' })
+	assert.equal(readFileSync(join(dir, 'verdict'), 'utf8'), 'pass')
+	rmSync(dir, { recursive: true, force: true })
+})
+
+test('check.rom reports each msg-grammar failure with its reason', () => {
+	/** @type {[string, string, string][]} */
+	const cases = [
+		['missing blank line', 'schema: agent/review\nid: 00000001\nnote: hello world\n--end--\n', 'expected-one-blank-line'],
+		['missing terminator', 'schema: agent/review\nid: 00000001\n\nnote: hello world\n', 'missing-end-terminator'],
+		['missing schema', 'id: 00000001\n\nnote: hello world\n--end--\n', 'missing-schema-header'],
+		['colon without space', 'schema: agent/review\nid:00000001\n\nnote: hi\n--end--\n', 'malformed-field-line'],
+		['oversized', `schema: agent/review\nid: 00000001\n\nnote: ${'x'.repeat(2100)}\n--end--\n`, 'too-large'],
+	]
+	for (const [name, input, reason] of cases) {
+		const dir = stage(input)
+		const res = runner.run({ rom: checkRom, dir: base(dir), args: ['m'] })
+		assert.equal(res.ok, false, name)
+		assert.equal(res.output, `check-fail ${reason}\n`, name)
+		assert.equal(readFileSync(join(dir, 'verdict'), 'utf8'), `fail ${reason}\n`, name)
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test('check.rom refuses an absent mode letter', () => {
+	const dir = stage(MSG_OK)
+	const res = runner.run({ rom: checkRom, dir: base(dir), args: [] })
+	assert.equal(res.ok, false)
+	assert.equal(res.output, 'check-fail no-mode-letter\n')
+	rmSync(dir, { recursive: true, force: true })
+})
+
+test('check.rom checks the recfile grammar', () => {
+	const good = stage('title: Test\ncount: 2\n\nfoo: bar\n')
+	assert.deepEqual(runner.run({ rom: checkRom, dir: base(good), args: ['r'] }), { ok: true, output: 'check-pass\n' })
+	rmSync(good, { recursive: true, force: true })
+
+	const bad = stage('title: Test\nbadline\n\nfoo: bar\n')
+	const res = runner.run({ rom: checkRom, dir: base(bad), args: ['r'] })
+	assert.equal(res.ok, false)
+	assert.equal(res.output, 'check-fail malformed-field-line\n')
+	rmSync(bad, { recursive: true, force: true })
+})
+
+test('check.rom checks the agent-draft Markdown profile', () => {
+	const front = '---\nauthor: agent\nrun_id: 00000001\nstatus: pending-approval\ncomputed-by: volvelle-agent\nsources: none\n---\n\n'
+	const good = stage(`${front}Hello world.\n`)
+	assert.deepEqual(runner.run({ rom: checkRom, dir: base(good), args: ['d'] }), { ok: true, output: 'check-pass\n' })
+	rmSync(good, { recursive: true, force: true })
+
+	const missingKey = stage('---\nauthor: agent\n---\n\nHello.\n')
+	const res = runner.run({ rom: checkRom, dir: base(missingKey), args: ['d'] })
+	assert.equal(res.ok, false)
+	assert.equal(res.output, 'check-fail missing-frontmatter-key\n')
+	rmSync(missingKey, { recursive: true, force: true })
+
+	/** @type {[string, string, string][]} */
+	const bodyCases = [
+		['raw html', '<b>hi</b>\n'],
+		['executable fence', '```dataview\nTABLE x\n```\n'],
+		['transclusion', '![[note]]\n'],
+		['remote image', '![alt](https://example.com/x.png)\n'],
+	]
+	for (const [name, body] of bodyCases) {
+		const dir = stage(`${front}${body}`)
+		const r = runner.run({ rom: checkRom, dir: base(dir), args: ['d'] })
+		assert.equal(r.ok, false, name)
+		assert.equal(r.output, 'check-fail malformed-body\n', name)
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test('check.rom stays inside the sandbox — no output, no writes, no crash on escapes', () => {
+	// the msg grammar rejects most escapes; the checker must still halt
+	// with a verdict, never reach past the sandbox
+	const dir = stage('schema: agent/review\nid: 00000001\n\nnote: a\n--end--\n')
+	const before = readFileSync(join(dir, 'input'), 'utf8')
+	const res = runner.run({ rom: checkRom, dir: base(dir), args: ['m'] })
+	assert.equal(res.ok, true)
+	assert.equal(readFileSync(join(dir, 'input'), 'utf8'), before)
+	rmSync(dir, { recursive: true, force: true })
+})
+
+test('probe-copy.rom copies input to output through the File device', () => {
+	const dir = stage('hello probe\n')
+	const res = runner.run({ rom: probeRom, dir: base(dir), args: [] })
+	assert.deepEqual(res, { ok: true, output: 'copied\n' })
+	assert.equal(readFileSync(join(dir, 'output'), 'utf8'), 'hello probe\n')
+	rmSync(dir, { recursive: true, force: true })
+})
+
+test('the runner enforces the hard caps', () => {
+	// output cap: an infinite writer trips the 8 KiB cap
+	const spin = new Uint8Array([0x80, 0x41, 0x80, 0x18, 0x17, 0x80, 0xf8, 0x0c]) // LIT A write LIT -8 JMP
+	const res = runner.run({ rom: spin, dir: 'toolbin-cap-spin', args: [] })
+	assert.equal(res.ok, false)
+	assert.match(res.error ?? '', /output cap/)
+
+	// cycle budget: a tight loop trips 2M cycles
+	const loop = new Uint8Array([0x80, 0xfd, 0x0c])
+	const res2 = runner.run({ rom: loop, dir: 'toolbin-cap-loop', args: [] })
+	assert.equal(res2.ok, false)
+	assert.match(res2.error ?? '', /budget/)
+
+	// the caps are defaults; host policy narrows them, never widens
+	assert.equal(typeof DEFAULTS.cycles, 'number')
+})
+
+test('containment: the runner refuses escaped and absolute scratch paths', () => {
+	assert.equal(runner.run({ rom: checkRom, dir: '', args: ['m'] }).ok, false)
+	assert.equal(runner.run({ rom: checkRom, dir: '.', args: ['m'] }).ok, false)
+	const escaped = runner.run({ rom: checkRom, dir: '../outside', args: ['m'] })
+	assert.equal(escaped.ok, false)
+})

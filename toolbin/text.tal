@@ -1,0 +1,31 @@
+( print a zero-terminated string to the console )
+@emit ( ptr* -- )
+	&loop
+		LDAk ?&more
+		POP2
+		JMP2r
+	&more
+		LDAk .Console/write DEO
+		INC2
+		!&loop
+
+( append a zero-terminated string at at; verdict-end = the new end )
+@append-str ( src* at* -- )
+	.verdict-end STZ2
+	.tmp STZ2
+	&loop
+		.tmp LDZ2 LDA .verdict-end LDZ2 STA
+		.tmp LDZ2 LDA ?&more
+		JMP2r
+	&more
+		.tmp LDZ2 INC2 .tmp STZ2
+		.verdict-end LDZ2 INC2 .verdict-end STZ2
+		!&loop
+
+( store one byte at at; verdict-end advances )
+@putc-at ( at* char -- )
+	.tmp STZ
+	.verdict-end STZ2
+	.tmp LDZ .verdict-end LDZ2 STA
+	.verdict-end LDZ2 INC2 .verdict-end STZ2
+		JMP2r

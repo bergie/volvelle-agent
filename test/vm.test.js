@@ -33,16 +33,16 @@ function assembleBytes(hex) {
  * Run a hand-assembled program and collect the Console write bytes.
  *
  * @param {string} hex
- * @param {{ deo?: (port: number, value: number) => void, cycles?: number }} [options]
+ * @param {{ deo?: (port: number, value: number, bs: boolean) => void, cycles?: number }} [options]
  */
 function runProgramBytes(hex, options = {}) {
 	const rom = assembleBytes(hex)
 	const out = []
 	const uxn = createUxn(rom, {
 		...(options.cycles === undefined ? {} : { cycles: options.cycles }),
-		deo: (port, value) => {
-			options.deo?.(port, value)
-			if (port === WRITE) out.push(value & 0xff)
+		deo: (port, value, bs) => {
+			options.deo?.(port, value, bs)
+			if (port === WRITE) out.push(bs ? (value >> 8) & 0xff : value & 0xff)
 		},
 	})
 	uxn.run()
@@ -62,14 +62,27 @@ test('SFT2 shifts the short below the top byte', () => {
 	assert.deepEqual(out, [0x80])
 })
 
-test('DEO2 writes the high byte to the port, the low to port+1', () => {
+test('DEO2 hands the handler one call with the full short — the big-endian split is the handler\'s business', () => {
 	/** @type {string[]} */
 	const calls = []
-	// #0301 .Console/write DEO2 BRK — value 0x0301: high 0x03 → 0x18, low 0x01 → 0x19
+	// #0301 .Console/write DEO2 BRK — value 0x0301 as one DEO2 call
 	runProgramBytes('a00301 8018 37 00', {
-		deo: (port, value) => calls.push(`0x${port.toString(16)}<-0x${value.toString(16)}`),
+		deo: (port, value, bs) => calls.push(`0x${port.toString(16)}<-0x${value.toString(16)}${bs ? 's' : ''}`),
 	})
-	assert.deepEqual(calls, ['0x18<-0x3', '0x19<-0x1'])
+	assert.deepEqual(calls, ['0x18<-0x301s'])
+})
+
+test('STZ2 stores the short big-endian across the zero-page pair', () => {
+	// #0a35 #01 STZ2 BRK — then read both bytes back with LDZ/LDZ
+	const { out } = runProgramBytes('a00a35 8001 31 8001 10 8018 17 8002 10 8018 17 00')
+	assert.deepEqual(out, [0x0a, 0x35])
+})
+
+test('STR2 stores the short big-endian across the relative pair', () => {
+	// #0b2c #0c STR2 BRK — STR2 at 0x0105, pc 0x0106, rel 0x0c: target
+	// 0x0112; LDA2 reads the pair back and the write prints the low byte
+	const { out } = runProgramBytes('a00b2c 800c 33 a00112 34 8018 17 00')
+	assert.deepEqual(out, [0x2c])
 })
 
 test('byte-mode LDA reads one byte; short-mode LDA reads a short', () => {

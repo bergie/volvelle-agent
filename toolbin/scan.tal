@@ -1,0 +1,54 @@
+( --- the byte primitives -------------------------------------------------- )
+
+( compare n bytes; 1 when equal )
+@memcmp ( a* b* n -- flag )
+	.v-n STZ
+	.v-b STZ2
+	.v-a STZ2
+	#01 .tmp STZ
+	&loop
+		.v-n LDZ #00 EQU ?&done
+		.v-a LDZ2 LDA .v-b LDZ2 LDA NEQ ?&diff
+		.v-a LDZ2 INC2 .v-a STZ2
+		.v-b LDZ2 INC2 .v-b STZ2
+		.v-n LDZ #01 SUB .v-n STZ
+		!&loop
+	&diff #00 .tmp STZ
+	&done
+		.tmp LDZ
+		JMP2r
+
+( search for a needle in [from, to); 1 when found )
+@contains ( from* to* s* n -- flag )
+	.nd-n STZ
+	.nd-s STZ2
+	.nd-to STZ2
+	.nd-from STZ2
+	&scan
+		.nd-from LDZ2 .nd-n LDZ #00 SWP ADD2
+		.nd-to LDZ2 GTH2 ?&no
+		.nd-from LDZ2 .nd-s LDZ2 .nd-n LDZ ;memcmp JSR2
+		?&yes
+		.nd-from LDZ2 INC2 .nd-from STZ2
+		!&scan
+	&yes #01
+		JMP2r
+	&no #00
+		JMP2r
+
+( count the \n\n occurrences in [from, to); the count lands in .blanks )
+@count-blanks ( from* to* -- )
+	.end STZ2
+	.ptr STZ2
+	#00 .blanks STZ
+	&loop
+		.ptr LDZ2 INC2 .end LDZ2 GTH2 ?&done
+		.ptr LDZ2 LDA #0a NEQ ?&next
+		.ptr LDZ2 INC2 LDA #0a NEQ ?&next
+		.blanks LDZ INC .blanks STZ
+	&next
+		.ptr LDZ2 INC2 .ptr STZ2
+		!&loop
+	&done
+		JMP2r
+

@@ -1,0 +1,195 @@
+( check.tal — the toolbin's grammar checker, SPEC.md §6 check-before-place:
+  validates staged bytes against the consumer's own grammar; reports pass/fail
+  with a reason. Modes: msg = the spool message grammar of utility.md §7.6,
+  rec = the recfile grammar of file_formats.md §4.2, md = the agent-draft
+  Markdown profile. )
+
+( Module API: check-msg / check-rec / check-md take a buffer pointer and )
+( a byte length, return a reason pointer — 0000 means pass. The console )
+( main reads the mode from the uxn2 CLI args, the staged bytes from the )
+( file input, writes the file verdict (pass or fail with the reason), )
+( echoes the verdict on the console, and halts through System/state: 00 )
+( pass, 01 fail. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+
+|0000
+
+@mode $1 ( m=msg r=rec d=md )
+@len $2 ( the staged byte count )
+@rpos $2 ( the staged-read cursor )
+@reason $2 ( the verdict reason pointer, 0000 = pass )
+@ptr $2 ( the scan cursor )
+@end $2 ( the scan bound )
+@line-start $2 ( the current line's start )
+@line-end $2 ( the current line's end )
+@nd-from $2 ( contains: the search window's start )
+@nd-to $2 ( contains: the search window's end )
+@nd-s $2 ( contains: the needle pointer )
+@nd-n $1 ( contains: the needle length )
+@v-a $2 ( memcmp: the left operand )
+@v-b $2 ( memcmp: the right operand )
+@v-n $1 ( memcmp: the byte count )
+@keys $1 ( check-md: the required-key mask, bit set = key seen )
+@tmp $2 ( shared temp )
+@tmp2 $2 ( shared temp )
+@l-cur $2 ( line-ok's own scan cursor — walk-lines' ptr must survive the call )
+@f-ptr $2 ( fences-ok's own cursor — body-ok's ptr must survive the call )
+@f-end $2 ( fences-ok's own bound )
+@verdict-end $2 ( the verdict buffer's write cursor )
+@blanks $1 ( check-msg: the blank-line count )
+
+|6000
+
+@buf $4000 ( -- addr : the staged bytes, 16 KiB cap )
+@verdict $40 ( -- addr : the verdict line under composition )
+
+|0100
+	;meta #06 DEO2
+	;main-run JSR2
+	BRK
+
+@main-run ( -> )
+	;read-mode JSR2
+	;read-input JSR2
+	;dispatch JSR2
+	( the exit: pass 00, fail 01 — the reason's truth as the exit code )
+	.reason LDZ2 #0000 NEQ2 #01 AND .System/state DEO
+	JMP2r
+
+( --- the console main ----------------------------------------------------- )
+
+( read the mode letter from the console args; the first argument names )
+( the grammar: msg, rec, md. No letter seen leaves the mode 00. )
+@read-mode ( -> )
+	&loop
+		.Console/read DEI
+		DUP #00 EQU ?&done ( the stream's end: an empty arg queue )
+		DUP #0a EQU ?&done
+		DUP #6d EQU ?&msg ( m )
+		DUP #72 EQU ?&rec ( r )
+		DUP #64 EQU ?&md ( d )
+		POP ( none matched: drop the char )
+		!&loop
+	&msg POP #6d .mode STZ
+		JMP2r
+	&rec POP #72 .mode STZ
+		JMP2r
+	&md POP #64 .mode STZ
+		JMP2r
+	&done POP
+		JMP2r
+
+( stage the file input into the buffer, chunk by chunk; the read cursor )
+( advances by the success count each pass )
+@read-input ( -> )
+	#0000 .rpos STZ2
+	;input-path .File1/name DEO2
+	#0400 .File1/length DEO2
+	&loop
+		( the chunk lands at buf+rpos )
+		;buf .rpos LDZ2 ADD2 .File1/read DEO2
+		.File1/success DEI2
+		DUP2 #0000 EQU2 ?&done
+		.rpos LDZ2 ADD2 .rpos STZ2
+		!&loop
+	&done POP2
+	.rpos LDZ2 .len STZ2
+		JMP2r
+
+@dispatch ( -> )
+	.mode LDZ
+	DUP #6d EQU ?&msg
+	DUP #72 EQU ?&rec
+	DUP #64 EQU ?&md
+	POP ( neither letter: drop the mode byte )
+	( no mode letter: the honest refusal )
+	;reason-mode .reason STZ2
+		!&finish
+	&msg POP
+		;buf .len LDZ2 ;check-msg JSR2
+		.reason STZ2
+		!&finish
+	&rec POP
+		;buf .len LDZ2 ;check-rec JSR2
+		.reason STZ2
+		!&finish
+	&md POP
+		;buf .len LDZ2 ;check-md JSR2
+		.reason STZ2
+	&finish
+	;write-verdict JSR2
+		JMP2r
+
+( write the verdict file and echo the verdict on the console )
+@write-verdict ( -> )
+	;verdict .verdict-end STZ2
+	.reason LDZ2 ORA ?&fail
+	;str-pass .verdict-end LDZ2 ;append-str JSR2
+		!&out
+	&fail
+		;str-fail .verdict-end LDZ2 ;append-str JSR2
+		.reason LDZ2 .verdict-end LDZ2 ;append-str JSR2
+		.verdict-end LDZ2 #0a ;putc-at JSR2
+	&out
+	( the file )
+	;verdict-path .File2/name DEO2
+	.verdict-end LDZ2 ;verdict SUB2 .File2/length DEO2
+	;verdict .File2/write DEO2
+	( the echo )
+	.reason LDZ2 ORA ?&echo-fail
+	;str-check-pass ;emit JSR2
+		JMP2r
+	&echo-fail
+		;str-check-fail ;emit JSR2
+		.reason LDZ2 ;emit JSR2
+		#0a .Console/write DEO
+		JMP2r
+
+
+~toolbin/text.tal
+~toolbin/verify.tal
+~toolbin/md.tal
+
+( --- the constants -------------------------------------------------------- )
+
+@input-path "input 00
+@verdict-path "verdict 00
+@str-pass "pass 00
+@str-fail "fail 20 00
+@str-check-pass "check-pass 0a 00
+@str-check-fail "check-fail 20 00
+@str-dashes "--- 0a 00
+@str-close 0a "--- 0a 00
+@str-end "--end-- 00
+@str-schema "schema: 00
+@str-key-author "author: 00
+@str-key-run "run_id: 00
+@str-key-status "status: 00
+@str-key-computed "computed-by: 00
+@str-key-sources "sources: 00
+@str-transclude "![[ 00
+@str-image "![ 00
+@str-fence 60 60 60 00
+@str-dataview "dataview 00
+@str-dataviewjs "dataviewjs 00
+@str-tasks "tasks 00
+@str-js "js 00
+
+@reason-mode "no-mode-letter 00
+@reason-size "too-large 00
+@reason-term "missing-end-terminator 00
+@reason-blank "expected-one-blank-line 00
+@reason-field "malformed-field-line 00
+@reason-schema "missing-schema-header 00
+@reason-front "missing-frontmatter 00
+@reason-keys "missing-frontmatter-key 00
+@reason-body "malformed-body 00
+
+@meta 00
+	"Check 0a "Toolbin-grammar-checker 0a 00
+
+~toolbin/scan.tal
