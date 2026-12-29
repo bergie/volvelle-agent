@@ -9,11 +9,14 @@ import { test } from 'node:test'
 import { loadSchemas } from '../lib/schemas.js'
 import { PROFILE_VERBS, createToolbelt } from '../lib/toolbelt.js'
 import { createChecker } from '../lib/check.js'
+import { createPlacer } from '../lib/write.js'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 // the real check.rom gate (§6): every placing verb runs the tool ROM
 const checkRom = new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url)))
+// the real VM-mediated placer (§6, AD19): write.rom places through the File device
+const writeRom = new Uint8Array(readFileSync(new URL('../toolbin/write.rom', import.meta.url)))
 import { createState } from '../lib/state.js'
 import { MemoryFs } from '../lib/fs-port.js'
 
@@ -35,13 +38,7 @@ function harness(options = {}) {
 				root: 'apps/agent',
 				validate: schemas.compile,
 				state,
-				place: async ({ path, bytes }) => {
-					// the staged placer: the interim form (SD7) — the composed
-					// bytes land in the run's own scratch, the VM runner consumes
-					const staged = `scratch/${path.split('/').pop()}`
-					fs.write(staged, bytes)
-					return { ok: true, output: { path: staged }, staged: { path: staged, verb: 'placement' } }
-				},
+				place: createPlacer({ fs, rom: writeRom }).place,
 				check: createChecker({ fs, rom: checkRom }).check,
 				pool: options.pool ?? [],
 				runId: options.runId ?? 'batch-20261210-09-0a1b',
@@ -110,8 +107,8 @@ test('the anti-fabrication gate (§5): an anchor absent from the target rejects'
 		anchor: 'custody transfer',
 	})
 	assert.equal(accepted.ok, true)
-	// the staged placer: the composed record landed in scratch (SD7)
-	assert.equal(fs.listFiles('scratch').length, 1)
+	// the VM-mediated placer: the composed record landed in the margin tree
+	assert.ok(fs.read('sys/margin/notes/rfc.md.rec') !== null)
 })
 
 test('the §11.6 fallback disambiguates by prefix and suffix', async () => {
@@ -167,7 +164,7 @@ test('AD3 edit-then-replay: a human-modified agent draft rejects; replay upserts
 	const runId = 'batch-20261210-11-0a1b'
 	const { toolbelt, fs, state } = harness({ runId })
 	await toolbelt.draftWrite({ slug: 'a-plain-draft', title: 'A plain draft', content: 'body' })
-	const staged = new TextDecoder().decode(fs.read('scratch/a-plain-draft.md'))
+	const staged = new TextDecoder().decode(fs.read('notes/drafts/a-plain-draft.md'))
 	// human hands edit the draft: the bytes change under the recorded hash
 	fs.write('notes/drafts/a-plain-draft.md', new TextEncoder().encode(`${staged}\n<!-- human edit -->\n`))
 	state.recordWrite('notes/drafts/a-plain-draft.md', new TextEncoder().encode(staged))
@@ -176,27 +173,35 @@ test('AD3 edit-then-replay: a human-modified agent draft rejects; replay upserts
 	assert.match(refused.error, /changed since the last agent write/)
 })
 
-test('the staged placement (SD7) is the interim form: scratch bytes + the VM runner consumes', async () => {
+test('the VM-mediated placement lands the draft in notes/drafts (AD19)', async () => {
 	const { toolbelt, fs } = harness()
 	const result = await toolbelt.draftWrite({ slug: 'a-plain-draft', title: 'A plain draft', content: 'body' })
 	assert.equal(result.ok, true)
-	const staged = new TextDecoder().decode(fs.read('scratch/a-plain-draft.md'))
+	const staged = new TextDecoder().decode(fs.read('notes/drafts/a-plain-draft.md'))
 	assert.match(staged, /^---\nauthor: agent\n/)
 	assert.match(staged, /status: draft/)
 	assert.match(staged, /computed-by: stub\/0/)
 	assert.match(staged, /run_id: batch-20261210-09-0a1b/)
+	// the scratch staging cleaned up after the run — nothing interim lingers
+	assert.deepEqual(fs.listFiles('scratch/place'), [])
+	// replay upserts: the same slug places again (the AD3 watermark recorded)
+	const replay = await toolbelt.draftWrite({ slug: 'a-plain-draft', title: 'A plain draft', content: 'body' })
+	assert.equal(replay.ok, true)
 })
 
-test('outbound drafts stage into scratch with pending-approval status (AD5, SD7)', async () => {
+test('outbound drafts place into notes/drafts with pending-approval status (AD5)', async () => {
 	const { toolbelt, fs } = harness({ pool: [] })
 	const result = await toolbelt.outboundStage({ transport: 'email', to: 'user@example.com', subject: 'A reply', body: 'Pending your approval.' })
 	assert.equal(result.ok, true)
-	const text = new TextDecoder().decode(fs.read(result.output.file))
+	assert.match(result.output.path, /^notes\/drafts\/outbound-/)
+	const text = new TextDecoder().decode(fs.read(result.output.path))
 	assert.match(text, /type: outbound/)
 	assert.match(text, /transport: email/)
 	assert.match(text, /to: user@example\.com/)
 	assert.match(text, /status: pending-approval/)
 	assert.match(text, /in_reply_to/)
-	// the agent never writes an outbox — the comms host graphs transmit (AD5)
-	assert.equal(fs.listFiles('notes/drafts').length, 0)
+	// the agent never transmits and never writes an outbox (AD5) — the
+	// comms host graphs transmit; the draft waits in notes/drafts/
+	assert.match(fs.listFiles('notes/drafts').join(' '), /outbound-/)
+	assert.equal(fs.listFiles('spool/out/outbox').length, 0)
 })

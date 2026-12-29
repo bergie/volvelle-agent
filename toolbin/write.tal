@@ -1,0 +1,106 @@
+( write.tal — the toolbin's placement ROM: stream a staged file into its )
+( destination through the File device. Mechanics only: the harness stages )
+( the content into the working tree, names source and destination on the )
+( console, and grants the mount policy; every sandbox boundary — policy, )
+( provenance, atomic placement — lives in the runner's device layer. The )
+( ROM reads the source in one bounded chunk (4 KiB cap — larger placements )
+( are a harness bug and refuse), places it in one write (the device's )
+( temp+rename keeps the placement atomic), and reports honestly. )
+( Console: `placed`, `refused`, `too-large`, `read-failed` — System/state )
+( 00 placed, 01 refused on any other verdict. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+
+|0000
+
+@pcur $2 ( -- addr : the path write cursor )
+@total $2 ( -- addr : the source's byte count )
+@spill $1 ( -- addr : the one-byte size probe past the chunk )
+
+|0100
+	;meta #06 DEO2
+	;main JSR2
+	BRK
+
+@main ( -> )
+	;src-path ;read-arg JSR2
+	;dst-path ;read-arg JSR2
+	( read the staged source whole: #0fff bytes, then a one-byte probe )
+	;src-path .File1/name DEO2
+	#0fff .File1/length DEO2
+	;buf .File1/read DEO2
+	.File1/success DEI2 DUP2 #0000 EQU2 ?&read-failed
+	DUP2 .total STZ2
+	#0fff EQU2 ?&probe
+		( the source fit: place it whole )
+		;place JSR2
+		JMP2r
+	&probe
+		#0001 .File1/length DEO2
+		;spill .File1/read DEO2
+		.File1/success DEI2 #0000 EQU2 ?&exact
+			;str-too-large ;emit JSR2
+			#01 .System/state DEO
+			JMP2r
+		&exact
+			#0fff .total STZ2
+			;place JSR2
+			JMP2r
+	&read-failed
+		POP2
+		;str-read-failed ;emit JSR2
+		#01 .System/state DEO
+		JMP2r
+
+( place the buffered bytes: one write, the device's temp+rename keeps it )
+( atomic; success must equal the byte count or the verdict refuses )
+@place ( -> )
+	;dst-path .File2/name DEO2
+	.total LDZ2 .File2/length DEO2
+	;buf .File2/write DEO2
+	.File2/success DEI2 .total LDZ2 EQU2 ?&ok
+		;str-refused ;emit JSR2
+		#01 .System/state DEO
+		JMP2r
+	&ok
+		;str-placed ;emit JSR2
+		#00 .System/state DEO
+		JMP2r
+
+( read one console argument into a zero-terminated buffer: characters )
+( until the delimiter (0x00 or 0x0a); the delimiter is consumed by the )
+( harness, not the ROM )
+@read-arg ( buf* -- )
+	.pcur STZ2
+	&loop
+		.Console/read DEI
+		DUP #00 EQU ?&done
+		DUP #0a EQU ?&done
+		.pcur LDZ2 STA
+		.pcur LDZ2 INC2 .pcur STZ2
+		!&loop
+	&done
+	POP
+	#00 .pcur LDZ2 STA
+	JMP2r
+
+~toolbin/emit.tal
+
+( --- the constants and buffers -------------------------------------------- )
+
+@str-placed "placed 00
+@str-refused "refused 00
+@str-too-large "too-large 00
+@str-read-failed "read-failed 00
+
+@meta 00
+	"Place 0a "Toolbin-placement 0a 00
+
+( the staged source and the two path buffers live past the code )
+
+|0800 @buf $1000 ( -- addr : the staged source, one chunk )
+@src-path $80 ( -- addr : the staged source's path, from console args )
+@dst-path $80 ( -- addr : the destination's path, from console args )

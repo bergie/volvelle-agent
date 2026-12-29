@@ -49,11 +49,11 @@ function harness(options = {}) {
 		prompts,
 		schemas,
 		place: async ({ path, bytes }) => {
-			// the runner interface — the DEFAULT stages into the run's own
-			// scratch (SD7, interim); write.rom places
+			// the test's placer: the composed bytes land where the test reads
+			// them — the real VM-mediated placer is covered by toolbelt.test.js
 			const staged = `scratch/${path.split('/').pop()}`
 			fs.write(staged, bytes)
-			return { ok: true, output: { path: staged }, staged: { path: staged, verb: 'placement' } }
+			return { ok: true, output: { path: staged } }
 		},
 		check: createChecker({ fs, rom: checkRom }).check,
 		identity: 'local',

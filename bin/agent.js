@@ -38,6 +38,7 @@ import { appendRollbackRow, rollback } from '../lib/rollback.js'
 import { loadSchemas } from '../lib/schemas.js'
 import { readRows } from '../lib/ledger.js'
 import { createState } from '../lib/state.js'
+import { createPlacer } from '../lib/write.js'
 
 const { values } = parseArgs({
 	options: {
@@ -88,6 +89,11 @@ console.error(`volvelle-agent: root ${root}, state ${stateDir}, engine ${engine.
 // over the agent working root; the tool ROM itself is the module's asset.
 const checker = createChecker({ fs, rom: new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url))) })
 
+// The VM-mediated placer (§6, AD19): write.rom places through the File
+// device — containment, policy, and atomicity live in the runner's device
+// layer, never in the harness.
+const placer = createPlacer({ fs, rom: new Uint8Array(readFileSync(new URL('../toolbin/write.rom', import.meta.url))) })
+
 /** The shared drain cycle over this boot's configuration. */
 const runCycle = () =>
 	cycle({
@@ -107,13 +113,7 @@ const runCycle = () =>
 			engine,
 			schemas,
 			prompts,
-			place: async ({ path, bytes }) => {
-				// the runner interface — the DEFAULT stages into the run's own
-				// scratch (SD7, interim); write.rom places (AD19's toolbin)
-				const staged = `${root}/scratch/${path.replace(/^[a-z]+\//, '')}`
-				fs.write(staged, bytes)
-				return { ok: true, output: { path: staged }, staged: { path: staged, verb: 'placement' } }
-			},
+			place: placer.place,
 			check: checker.check,
 			identity: 'local',
 		},

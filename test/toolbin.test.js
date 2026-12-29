@@ -14,7 +14,7 @@
 
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,6 +32,8 @@ let probeRom
 let purgeRom
 /** @type {Uint8Array} */
 let verifyRom
+/** @type {Uint8Array} */
+let writeRom
 
 before(async () => {
 	/** @param {string} name @returns {Promise<Uint8Array>} */
@@ -45,11 +47,13 @@ before(async () => {
 	probeRom = await build('probe-copy')
 	purgeRom = await build('purge')
 	verifyRom = await build('verify')
+	writeRom = await build('write')
 	// the committed artifacts never drift from the sources
 	assert.deepEqual(Buffer.from(checkRom), readFileSync(join(root, 'toolbin', 'check.rom')))
 	assert.deepEqual(Buffer.from(probeRom), readFileSync(join(root, 'toolbin', 'probe-copy.rom')))
 	assert.deepEqual(Buffer.from(purgeRom), readFileSync(join(root, 'toolbin', 'purge.rom')))
 	assert.deepEqual(Buffer.from(verifyRom), readFileSync(join(root, 'toolbin', 'verify.rom')))
+	assert.deepEqual(Buffer.from(writeRom), readFileSync(join(root, 'toolbin', 'write.rom')))
 })
 
 const runner = createVmRunner({ fs: new NodeFs(tmpdir()) })
@@ -169,6 +173,38 @@ test('probe-copy.rom copies input to output through the File device', () => {
 	const res = runner.run({ rom: probeRom, dir: base(dir), args: [] })
 	assert.deepEqual(res, { ok: true, output: 'copied\n' })
 	assert.equal(readFileSync(join(dir, 'output'), 'utf8'), 'hello probe\n')
+	rmSync(dir, { recursive: true, force: true })
+})
+
+test('write.rom places a staged file through the File device (the toolbin placement mechanics)', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'toolbin-write-'))
+	mkdirSync(join(dir, 'scratch/place'), { recursive: true })
+	mkdirSync(join(dir, 'notes/drafts'), { recursive: true })
+	writeFileSync(join(dir, 'scratch/place/in'), '---\nauthor: agent\n---\nhello\n')
+	const r = createVmRunner({ fs: new NodeFs(dir), policy: { write: ['notes/drafts'], provenance: true } })
+	// the placement lands, the ROM reports placed, state 00
+	const res = r.run({ rom: writeRom, dir: '.', args: ['scratch/place/in', 'notes/drafts/hello.md'] })
+	assert.equal(res.ok, true)
+	assert.equal(res.output.trim(), 'placed')
+	assert.equal(readFileSync(join(dir, 'notes/drafts/hello.md'), 'utf8'), '---\nauthor: agent\n---\nhello\n')
+	// idempotent on replay: the same bytes place again
+	assert.equal(r.run({ rom: writeRom, dir: '.', args: ['scratch/place/in', 'notes/drafts/hello.md'] }).output.trim(), 'placed')
+	// a human-authored destination refuses (AD3 at the device)
+	writeFileSync(join(dir, 'notes/drafts/human.md'), 'human draft\n')
+	const clobber = r.run({ rom: writeRom, dir: '.', args: ['scratch/place/in', 'notes/drafts/human.md'] })
+	assert.equal(clobber.ok, false)
+	assert.equal(clobber.output.trim(), 'refused')
+	assert.ok(readFileSync(join(dir, 'notes/drafts/human.md'), 'utf8').includes('human draft'))
+	// a missing source refuses with read-failed
+	const missing = r.run({ rom: writeRom, dir: '.', args: ['scratch/place/absent', 'notes/drafts/x.md'] })
+	assert.equal(missing.ok, false)
+	assert.equal(missing.output.trim(), 'read-failed')
+	// a source over the 4 KiB chunk refuses — nothing lands
+	writeFileSync(join(dir, 'scratch/place/big'), 'x'.repeat(4200))
+	const big = r.run({ rom: writeRom, dir: '.', args: ['scratch/place/big', 'notes/drafts/big.md'] })
+	assert.equal(big.ok, false)
+	assert.equal(big.output.trim(), 'too-large')
+	assert.equal(existsSync(join(dir, 'notes/drafts/big.md')), false)
 	rmSync(dir, { recursive: true, force: true })
 })
 
