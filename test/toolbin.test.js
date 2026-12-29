@@ -2,7 +2,8 @@
 // The toolbin: the sandboxed VM runner over the tool ROMs (SPEC.md §6,
 // AD20). check.rom is the check-before-place second authority;
 // probe-copy.rom is the File-device probe. Both assemble fresh from the
-// .tal sources (check.tal, md.tal, verify.tal, scan.tal, text.tal) with
+// .tal sources (check.tal with text.tal, validate.tal, md.tal; purge.tal
+// with emit.tal, memcmp.tal; verify.tal the §5 anchor gate) with
 // the @meri-imperiumi/pi-uxn toolchain (EUPL-1.2); the committed .rom
 // artifacts must stay byte-identical — regenerate with
 // `npm run build:roms` after a source change. The runner's core
@@ -164,6 +165,54 @@ test('probe-copy.rom copies input to output through the File device', () => {
 	const res = runner.run({ rom: probeRom, dir: base(dir), args: [] })
 	assert.deepEqual(res, { ok: true, output: 'copied\n' })
 	assert.equal(readFileSync(join(dir, 'output'), 'utf8'), 'hello probe\n')
+	rmSync(dir, { recursive: true, force: true })
+})
+
+test('File stat writes exactly the pending length of detail chars (the reference detailChars)', () => {
+	// detailChars(size, len): hex padded to len, '?' when the size exceeds
+	// the width's hex digits, '!' padding when missing, '-' for a dir — the
+	// width rides File/length, and drifblim's stat buffer overlaps its own
+	// instruction stream, so a fixed 4-char write is a live bug
+	/**
+	 * Build a stat-probe ROM: name = `input`, File/length = len, stat into
+	 * zero page 0x0040, then print the success low byte and `chars` detail
+	 * bytes on the console.
+	 *
+	 * @param {number} len
+	 * @param {number} chars detail bytes to print back
+	 * @returns {Uint8Array}
+	 */
+	const statProbe = (len, chars) => {
+		const bytes = [0xa0, 0x00, 0x00, 0x80, 0xa8, 0x37] // LIT2 <name> LIT 0xa8 DEO2
+		bytes.push(0xa0, 0x00, len, 0x80, 0xaa, 0x37) // LIT2 <len> LIT 0xaa DEO2
+		bytes.push(0xa0, 0x00, 0x40, 0x80, 0xa4, 0x37) // stat → zero page 0x0040
+		bytes.push(0x80, 0xa3, 0x16, 0x80, 0x18, 0x17) // DEI 0xa3 (success low) → console
+		for (let i = 0; i < chars; i++) bytes.push(0xa0, 0x00, 0x40 + i, 0x14, 0x80, 0x18, 0x17)
+		bytes.push(0x00, 0x69, 0x6e, 0x70, 0x75, 0x74, 0x00) // BRK, "input\0"
+		const nameAt = 0x0100 + bytes.length - 6
+		bytes[1] = (nameAt >> 8) & 0xff
+		bytes[2] = nameAt & 0xff
+		return new Uint8Array(bytes)
+	}
+	/** @param {number[]} bytes @returns {string} */
+	const text = (bytes) => bytes.map((b) => String.fromCharCode(b)).join('')
+	const dir = mkdtempSync(join(tmpdir(), 'toolbin-stat-'))
+	writeFileSync(join(dir, 'input'), 'x'.repeat(176)) // 0xb0 bytes
+	const r = createVmRunner({ fs: new NodeFs(dir), cycles: 100_000 })
+	// width 1: 176 >= 16 → '?', success 1
+	assert.equal(r.run({ rom: statProbe(1, 1), dir: '.', args: [] }).output, text([0x01, 0x3f]))
+	// width 2: 176 < 256 → 'b0', success 2
+	assert.equal(r.run({ rom: statProbe(2, 2), dir: '.', args: [] }).output, text([0x02, 0x62, 0x30]))
+	// width 4: '00b0', success 4
+	assert.equal(r.run({ rom: statProbe(4, 4), dir: '.', args: [] }).output, text([0x04, 0x30, 0x30, 0x62, 0x30]))
+	// a missing file: '!' padding, success still the pending length
+	const missing = createVmRunner({ fs: new NodeFs(mkdtempSync(join(tmpdir(), 'toolbin-stat-'))), cycles: 100_000 })
+	assert.equal(missing.run({ rom: statProbe(2, 2), dir: '.', args: [] }).output, text([0x02, 0x21, 0x21]))
+	// an empty name refuses with success 0
+	const empty = statProbe(2, 0)
+	empty[1] = 0x00
+	empty[2] = 0x00
+	assert.equal(missing.run({ rom: empty, dir: '.', args: [] }).output, text([0x00]))
 	rmSync(dir, { recursive: true, force: true })
 })
 

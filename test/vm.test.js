@@ -109,9 +109,12 @@ test('the device page is its own address space — DEO never stomps the program 
 })
 
 test('keep mode leaves the operands in place', () => {
-	// #01 #02 ADDk — 0x01 + 0x02 with both kept, result on top
-	const { wst } = runProgramBytes('8001 8002 98 00')
-	assert.deepEqual(wst, [0x01, 0x02, 0x03])
+	// #01 #02 ADDk — 0x01 + 0x02 with both kept, result on top; the three
+	// writes print the stack top three times: the sum, then both kept
+	// operands (the BRK restore wipes the stacks, so the proof rides the
+	// console)
+	const { out } = runProgramBytes('8001 8002 98 8018 17 8018 17 8018 17 00')
+	assert.deepEqual(out, [0x03, 0x02, 0x01])
 })
 
 test('return-mode ops run on the return stack (STH/STHr roundtrip)', () => {
