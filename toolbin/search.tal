@@ -240,6 +240,7 @@
 		JMP2r
 
 ~toolbin/args.tal
+~toolbin/copy.tal
 ~toolbin/walk.tal
 ~toolbin/memcmp.tal
 ~toolbin/scan.tal

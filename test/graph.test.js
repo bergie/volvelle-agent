@@ -32,6 +32,7 @@ const roms = {
 	read: new Uint8Array(readFileSync(new URL('../toolbin/read.rom', import.meta.url))),
 	list: new Uint8Array(readFileSync(new URL('../toolbin/list.rom', import.meta.url))),
 	search: new Uint8Array(readFileSync(new URL('../toolbin/search.rom', import.meta.url))),
+	verify: new Uint8Array(readFileSync(new URL('../toolbin/verify.rom', import.meta.url))),
 }
 
 const moduleDir = fileURLToPath(new URL('..', import.meta.url))

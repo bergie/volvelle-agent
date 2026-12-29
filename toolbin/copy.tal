@@ -1,0 +1,37 @@
+( copy.tal — the shared copy primitives: a zero-terminated string copy )
+( and an n-byte copy. Pure mechanics over the runner's RAM — no policy, )
+( no sandbox boundary. )
+
+( copy a zero-terminated string )
+@copy-str ( src* dst* -- )
+	( the callers push [src, dst]: the dst rides the top, so it parks )
+	( into .pcur first; the src follows into .pend )
+	.pcur STZ2
+	.pend STZ2
+	&loop
+		.pend LDZ2 LDA DUP #00 EQU ?&end
+		.pcur LDZ2 STA
+		.pend LDZ2 INC2 .pend STZ2
+		.pcur LDZ2 INC2 .pcur STZ2
+		!&loop
+	&end
+		( the terminator rides the stack: the duped zero IS the value )
+		.pcur LDZ2 STA
+		JMP2r
+
+( copy n bytes forward )
+@copy-n ( dst* src* n* -- )
+	.cnt STZ2
+	.pend STZ2
+	.pcur STZ2
+	&loop
+		.cnt LDZ2 #0000 EQU2 ?&done
+		.pend LDZ2 LDA
+		.pcur LDZ2 STA
+		.pend LDZ2 INC2 .pend STZ2
+		.pcur LDZ2 INC2 .pcur STZ2
+		.cnt LDZ2 #0001 SUB2 .cnt STZ2
+		!&loop
+	&done
+		JMP2r
+

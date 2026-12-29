@@ -274,7 +274,7 @@ test('verify.rom gates the §5 anchor match — every verdict path', () => {
 			writeFileSync(path, content)
 		}
 		const r = createVmRunner({ fs: new NodeFs(dir), cycles: 5_000_000 })
-		const res = r.run({ rom: verifyRom, dir: '.', args: ['notes/doc.md'] })
+		const res = r.run({ rom: verifyRom, dir: '.', args: ['notes/doc.md', 'scratch/verify'] })
 		rmSync(dir, { recursive: true, force: true })
 		return res
 	}

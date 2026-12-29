@@ -44,6 +44,12 @@
 @arg-i $1 ( -- addr : the argument index under assembly )
 @arg-cur $2 ( -- addr : the current buffer write cursor )
 @pcur $2 ( -- addr : the copy / ring-walk cursor )
+@pend $2 ( -- addr : the copy routines' parked src pointer )
+@cnt $2 ( -- addr : the copy-n byte counter )
+@wl-top $2 ( -- addr : the worklist write cursor )
+@wl-n $1 ( -- addr : the worklist's pending count )
+@aborted $1 ( -- addr : a device refusal )
+@wl-dst $2 ( -- addr : the worklist entry's own address )
 @tmp $2 ( -- addr : shared temp short )
 @tmp2 $2 ( -- addr : shared temp short )
 @lf-buf $2 ( -- addr : the loader's buffer pointer )
@@ -119,11 +125,38 @@
 
 ( stage the anchor and the optional prefix and suffix files )
 @load-files ( -> )
+	( the staging dir's argument names each staged file: dir/anchor )
+	;dir-path ;anchor-name ;copy-str JSR2
+	;anchor-name ;str-anchor ;append JSR2
+	;dir-path ;prefix-name ;copy-str JSR2
+	;prefix-name ;str-prefix ;append JSR2
+	;dir-path ;suffix-name ;copy-str JSR2
+	;suffix-name ;str-suffix ;append JSR2
 	;anchor-name ;anchor #0080 ;anchor-on ;load-file JSR2
 	;prefix-name ;prefix #0080 ;prefix-on ;load-file JSR2
 	;suffix-name ;suffix #0080 ;suffix-on ;load-file JSR2
 	( the anchor's length: the normalized form's byte count )
 	;anchor ;strlen JSR2 NIP2 .alen STZ
+		JMP2r
+
+( append a zero-terminated suffix to a zero-terminated buffer )
+@append ( dst* suffix* -- )
+	.pend STZ2
+	.pcur STZ2
+	( the cursor: the dst's own terminator )
+	.pcur LDZ2 ;strlen JSR2 ADD2 .pcur STZ2
+	( the separator: '/' then the suffix, then the terminator )
+	#2f .pcur LDZ2 STA
+	.pcur LDZ2 INC2 .pcur STZ2
+	&loop
+		.pend LDZ2 LDA DUP #00 EQU ?&done
+		.pcur LDZ2 STA
+		.pend LDZ2 INC2 .pend STZ2
+		.pcur LDZ2 INC2 .pcur STZ2
+		!&loop
+	&done
+		POP
+		#00 .pcur LDZ2 STA
 		JMP2r
 
 ( read one file into a zero-terminated buffer; sets the byte at the )
@@ -220,7 +253,7 @@
 	( the capture skips the match's own last byte )
 	#01 .skip1 STZ
 	#00 .scur STZ
-	;suffix ;strlen JSR2 NIP2 .slen STZ
+	;suffix ;strlen JSR2 SWP POP .slen STZ
 	#01 .pl-on STZ
 		JMP2r
 	&now
@@ -294,9 +327,12 @@
 
 ( --- the constants -------------------------------------------------------- )
 
-@anchor-name "scratch/verify/anchor 00
-@prefix-name "scratch/verify/prefix 00
-@suffix-name "scratch/verify/suffix 00
+@str-anchor "anchor 00
+@str-prefix "prefix 00
+@str-suffix "suffix 00
+@anchor-name $100 ( -- addr : the staged anchor's path, built at runtime )
+@prefix-name $100 ( -- addr : the staged prefix's path, built at runtime )
+@suffix-name $100 ( -- addr : the staged suffix's path, built at runtime )
 @str-verified "verified 00
 @str-short "short-anchor 00
 @str-no-match "no-match 00
@@ -307,9 +343,12 @@
 
 ~toolbin/args.tal
 @target-path $80 ( -- addr : the target path from the console args )
+@dir-path $80 ( -- addr : the staged anchor files' directory, from console args )
+@wl-off $80 ( -- addr : the worklist's entry offsets )
 
-( the argument table: the target path )
-@args-tbl =target-path
+( the argument table: the target path, the staging dir )
+@args-tbl =target-path =dir-path
 
+~toolbin/copy.tal
 ~toolbin/emit.tal
 ~toolbin/memcmp.tal
