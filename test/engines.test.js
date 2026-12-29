@@ -25,8 +25,10 @@ function fakeSpawn(script, options = {}) {
 		const usage = options.usage?.[Math.min(turns - 1, (options.usage?.length ?? 1) - 1)]
 		const lines = [
 			JSON.stringify({ type: 'session', version: 3 }),
-			...(usage === undefined ? [] : [JSON.stringify({ type: 'turn_end', usage: { input_tokens: usage.input_tokens, output_tokens: usage.output_tokens } })]),
-			JSON.stringify({ type: 'message', message: { role: 'assistant', content: stdout } }),
+			// the real envelope: the assistant content is a typed-part array,
+			// the usage keys are input/output (pi 1.10's shape)
+			...(usage === undefined ? [] : [JSON.stringify({ type: 'turn_end', usage: { input: usage.input_tokens, output: usage.output_tokens } })]),
+			JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: stdout }] } }),
 		].join('\n')
 		return {
 			stdout: { on(_event, handler) { handler(Buffer.from(lines)) } },
@@ -84,6 +86,8 @@ test('the pi engine drives the tool loop: proposals → results → proposals (�
 
 test('token accounting rides the ledger (§9): the engine column discloses computed-by', async () => {
 	const engine = createPiEngine({
+		// the version pinned: the probe would call the real pi binary
+		version: 'unknown',
 		spawn: fakeSpawn(['no actions'], { usage: [{ input_tokens: 100, output_tokens: 40 }] }),
 	})
 	const result = await engine.execute(workOrder, stubToolbelt())
