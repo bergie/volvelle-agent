@@ -109,11 +109,14 @@ test('check.rom reports each msg-grammar failure with its reason', () => {
 	}
 })
 
-test('check.rom refuses an absent mode letter', () => {
+test('check.rom runs no grammar without a mode letter — the gate refuses the missing verdict', () => {
 	const dir = stage(MSG_OK)
 	const res = runner.run({ rom: checkRom, dir: base(dir), args: [] })
-	assert.equal(res.ok, false)
-	assert.equal(res.output, 'check-fail no-mode-letter\n')
+	// the vector-driven convention: zero args never fire the vector, so
+	// main never runs — no verdict echoes. The check gate reads the
+	// verdict and refuses on its absence — fail closed either way
+	assert.equal(res.ok, true)
+	assert.equal(res.output, '')
 	rmSync(dir, { recursive: true, force: true })
 })
 

@@ -16,18 +16,19 @@
 
 |0000
 
+@arg-i $1 ( -- addr : the argument index under assembly )
+@arg-cur $2 ( -- addr : the current buffer write cursor )
 @pcur $2 ( -- addr : the path write cursor )
 @total $2 ( -- addr : the source's byte count )
 @spill $1 ( -- addr : the one-byte size probe past the chunk )
 
 |0100
 	;meta #06 DEO2
-	;main JSR2
+	( the console vector: the argument assembly, the run follows )
+	;on-args .Console/vector DEO2
 	BRK
 
 @main ( -> )
-	;src-path ;read-arg JSR2
-	;dst-path ;read-arg JSR2
 	( read the staged source whole: #0fff bytes, then a one-byte probe )
 	;src-path .File1/name DEO2
 	#0fff .File1/length DEO2
@@ -70,23 +71,7 @@
 		#00 .System/state DEO
 		JMP2r
 
-( read one console argument into a zero-terminated buffer: characters )
-( until the delimiter (0x00 or 0x0a); the delimiter is consumed by the )
-( harness, not the ROM )
-@read-arg ( buf* -- )
-	.pcur STZ2
-	&loop
-		.Console/read DEI
-		DUP #00 EQU ?&done
-		DUP #0a EQU ?&done
-		.pcur LDZ2 STA
-		.pcur LDZ2 INC2 .pcur STZ2
-		!&loop
-	&done
-	POP
-	#00 .pcur LDZ2 STA
-	JMP2r
-
+~toolbin/args.tal
 ~toolbin/emit.tal
 
 ( --- the constants and buffers -------------------------------------------- )
@@ -101,6 +86,11 @@
 
 ( the staged source and the two path buffers live past the code )
 
+
+( the argument table: the staged source, the destination )
+@args-tbl =src-path =dst-path
+
 |0800 @buf $1000 ( -- addr : the staged source, one chunk )
 @src-path $80 ( -- addr : the staged source's path, from console args )
 @dst-path $80 ( -- addr : the destination's path, from console args )
+

@@ -1,0 +1,270 @@
+( search.tal — the toolbin's deterministic scan: walk one mounted subtree, )
+( match files by substring within the glob's head/tail window, and write )
+( the matching paths to the scratch out. Mechanics only: the harness )
+( validates the verb fields (the tree enum, the query's bounds, the glob )
+( class — one `*`, so the match is prefix+suffix), composes the arguments, )
+( and grants the mount policy; every sandbox boundary — containment, caps )
+( — lives in the runner's device layer. The scan carries the query window )
+( across chunk boundaries, so a query straddling a 4 KiB boundary still )
+( matches — byte-exact with a whole-file scan. The result count is bounded )
+( by the limit; the walk's pending-directory queue is bounded, and its )
+( overflow refuses fail closed. Console: `overflow` or `refused` on a )
+( device denial; System/state 00 searched, 01 refused. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+
+|0000
+
+@arg-i $1 ( -- addr : the argument index under assembly )
+@arg-cur $2 ( -- addr : the current buffer write cursor )
+@pcur $2 ( -- addr : a parked destination cursor )
+@cnt $2 ( -- addr : the byte loop counter )
+@qlen $1 ( -- addr : the query's byte length )
+@carry $1 ( -- addr : the scan's carried window )
+@matches $2 ( -- addr : the match count )
+@limit $1 ( -- addr : the bounded result count )
+@pos $2 ( -- addr : the listing line cursor )
+@lend $2 ( -- addr : the listing chunk's end )
+@eol $2 ( -- addr : the line end under parse )
+@hl $1 ( -- addr : the glob head's byte length )
+@tl $1 ( -- addr : the glob tail's byte length )
+@n $2 ( -- addr : the last chunk's byte count )
+@plen $2 ( -- addr : a working path length )
+@partial $1 ( -- addr : the listing's carried partial line )
+@wl-top $2 ( -- addr : the worklist write cursor )
+@wl-n $1 ( -- addr : the worklist's pending count )
+@was-dir $1 ( -- addr : the parsed entry's dir flag )
+@full $1 ( -- addr : the limit reached )
+@aborted $1 ( -- addr : a device refusal or an overflow )
+@wlen $2 ( -- addr : the out line's write length )
+@pend $2 ( -- addr : a parked address )
+@wl-dst $2 ( -- addr : the worklist entry's own address )
+( the byte primitives' cells — scan.tal and memcmp need them )
+@nd-n $1
+@nd-s $2
+@nd-to $2
+@nd-from $2
+@v-n $1
+@v-a $2
+@v-b $2
+@tmp $1
+( count-blanks' cells — pulled in with scan.tal )
+@end $2
+@ptr $2
+@blanks $1 ( -- addr : the blank-line count )
+
+|0100
+	;meta #06 DEO2
+	( the console vector: the argument assembly, the run follows )
+	;on-args .Console/vector DEO2
+	BRK
+
+@main ( -> )
+	( the arguments: tree, query, glob head, glob tail, limit, out )
+	;query ;strlen JSR2 NIP2 SWP POP .qlen STZ
+	;head ;strlen JSR2 NIP2 SWP POP .hl STZ
+	;tail ;strlen JSR2 NIP2 SWP POP .tl STZ
+	( the limit: two hex digits, hi*16 + lo )
+	;num-buf LDA #30 SUB #10 MUL
+	;num-buf INC2 LDA #30 SUB ADD .limit STZ
+	( the out opens once; the matches append through the device cursor )
+	;out-path .File2/name DEO2
+	#0000 .matches STZ2
+	#0000 .wl-top STZ2
+	#00 .wl-n STZ
+	#00 .full STZ
+	#00 .aborted STZ
+	#00 .partial STZ
+	( the walk seeds with the tree root itself )
+	;cur-path ;wl-push JSR2
+	&walk
+		.aborted LDZ ?&refused
+		;wl-pop JSR2 ?&have
+			!&finish
+		&have
+		( read one listing chunk of the popped directory )
+		;cur-path .File1/name DEO2
+		#1000 .File1/length DEO2
+		;lbuf .partial LDZ #00 SWP ADD2 .File1/read DEO2
+		.File1/success DEI2 .n STZ2
+		.n LDZ2 #0000 EQU2 ?&walk
+		;lbuf .pos STZ2
+		;lbuf .partial LDZ #00 SWP ADD2 .n LDZ2 ADD2 .lend STZ2
+		&line
+			.aborted LDZ ?&refused
+			.pos LDZ2 ;find-eol JSR2 .eol STZ2
+			.eol LDZ2 .lend LDZ2 EQU2 ?&tail
+			( a complete line: parse it, then advance past its newline )
+			;parse-one JSR2
+			.eol LDZ2 INC2 .pos STZ2
+			.pos LDZ2 .lend LDZ2 GTH2 ?&chunk-exhausted
+			!&line
+		&tail
+			( the partial line: the span [pos, lend] carries to the next
+			  chunk's head; the final chunk drops it — the listing always
+			  ends each entry with a newline )
+			.n LDZ2 #1000 LTH2 ?&walk
+			.lend LDZ2 .pos LDZ2 SUB2 #00ff GTH2 ?&overflow
+			;carry-partial JSR2
+			!&walk
+		&chunk-exhausted
+			.n LDZ2 #1000 LTH2 ?&walk
+			#00 .partial STZ
+			!&walk
+	&finish
+		#00 .System/state DEO
+		JMP2r
+	&overflow
+		#01 .aborted STZ
+		!&refused
+	&refused
+		;str-refused ;emit JSR2
+		#01 .System/state DEO
+		JMP2r
+
+( one complete listing line at [.pos, .eol]: `dddd<tab>name[/]`. A
+  directory joins cur/name onto the worklist; a file scans. Malformed
+  lines skip. )
+@parse-one ( -> )
+	.eol LDZ2 .pos LDZ2 SUB2 #0006 LTH2 ?&skip
+	.pos LDZ2 #0004 ADD2 LDA #09 NEQ ?&skip
+	( namelen = eol - pos - 5; the trailing / marks a directory )
+	#00 .was-dir STZ
+	.eol LDZ2 #0005 SUB2 .pos LDZ2 SUB2
+	.eol LDZ2 #0001 SUB2 LDA #2f EQU ?&dir-mark
+		!&have-len
+	&dir-mark
+		#01 .was-dir STZ
+		.plen LDZ2 #0001 SUB2 .plen STZ2
+	&have-len
+		.plen STZ2
+		.plen LDZ2 #0000 EQU2 ?&skip2
+		( the full path: tmp-path = cur-path + '/' + name )
+		;cur-path ;tmp-path ;copy-str JSR2
+		;tmp-path ;strlen JSR2 NIP2 DUP2 ;tmp-path ADD2 .pend STZ2 POP2
+		#2f .pend LDZ2 STA
+		.plen LDZ2 #00ff GTH2 ?&skip2
+		( the terminator writes first — the copy's dst cursor is the )
+		( copy-n's own .pend cell, so the '/'-addr can't survive it )
+		#00 .pend LDZ2 INC2 .plen LDZ2 ADD2 STA
+		.pend LDZ2 INC2
+		.pos LDZ2 #0005 ADD2
+		.plen LDZ2
+		;copy-n JSR2
+		.was-dir LDZ ?&dir-entry
+			;scan-file JSR2
+			JMP2r
+		&dir-entry
+			.full LDZ ?&skip2
+			;tmp-path ;wl-push JSR2
+			JMP2r
+	&skip2
+		JMP2r
+	&skip
+		JMP2r
+
+( one file: the glob first, then the chunked substring scan with the )
+( carried query window )
+@scan-file ( -> )
+	;glob-ok JSR2 ?&open
+		JMP2r
+	&open
+		;tmp-path .File1/name DEO2
+		#00 .carry STZ
+		&chunk
+			#1000 .File1/length DEO2
+			;fbuf .carry LDZ #00 SWP ADD2 .File1/read DEO2
+			.File1/success DEI2 .n STZ2
+			.n LDZ2 #0000 EQU2 ?&no
+			( scan [fbuf, fbuf + carry + n) for the query )
+			;fbuf
+			;fbuf .carry LDZ #00 SWP ADD2 .n LDZ2 ADD2
+			;query
+			.qlen LDZ
+			;contains JSR2 ?&yes
+			( no match here: EOF ends, else carry the window and continue )
+			.n LDZ2 #1000 LTH2 ?&no
+			( the window: the last (qlen-1) bytes of the consumed span )
+			;fbuf .carry LDZ #00 SWP ADD2 .n LDZ2 ADD2
+			.qlen LDZ #01 SUB #00 SWP SUB2
+			.qlen LDZ #01 SUB .carry STZ
+			;fbuf SWP2
+			.qlen LDZ #01 SUB #00 SWP
+			;copy-n JSR2
+			!&chunk
+		&yes
+			.full LDZ ?&skip-rec
+			;record JSR2
+		&skip-rec
+			JMP2r
+		&no
+			JMP2r
+
+( the glob: the path must start with the head and end with the tail )
+@glob-ok ( -- flag )
+	;tmp-path ;head .hl LDZ ;memcmp JSR2 ?&head-ok
+		#00
+		JMP2r
+	&head-ok
+		.tl LDZ #00 EQU ?&yes
+		;tmp-path ;strlen JSR2 NIP2 .plen STZ2
+		.plen LDZ2 .tl LDZ #00 SWP LTH2 ?&no
+		;tmp-path .plen LDZ2 .tl LDZ #00 SWP SUB2 ADD2
+		;tail .tl LDZ ;memcmp JSR2 ?&yes
+			#00
+			JMP2r
+		&no
+			#00
+			JMP2r
+		&yes
+			#01
+			JMP2r
+
+( record one matching path: the out line = the path + \n, one write )
+@record ( -> )
+	;tmp-path ;strlen JSR2 NIP2
+	DUP2 INC2 .wlen STZ2
+	;tmp-path ADD2 .pend STZ2
+	#0a .pend LDZ2 STA
+	.wlen LDZ2 .File2/length DEO2
+	;tmp-path .File2/write DEO2
+	.File2/success DEI2 .wlen LDZ2 EQU2 ?&ok
+		#01 .aborted STZ
+		JMP2r
+	&ok
+		.matches LDZ2 INC2 .matches STZ2
+		.matches LDZ2 .limit LDZ #00 SWP EQU2 .full STZ
+		JMP2r
+
+~toolbin/args.tal
+~toolbin/walk.tal
+~toolbin/memcmp.tal
+~toolbin/scan.tal
+~toolbin/emit.tal
+
+( --- the constants and buffers -------------------------------------------- )
+
+@str-refused "refused 00
+
+@meta 00
+	"Search 0a "Toolbin-subtree-scan 0a 00
+
+
+( the argument table: tree, query, head, tail, limit, out )
+@args-tbl =cur-path =query =head =tail =num-buf =out-path
+
+|0800 @lbuf $1000 ( -- addr : one listing chunk )
+|1800 @fbuf $1000 ( -- addr : one file scan chunk )
+|2800 @cur-path $100 ( -- addr : the walked directory's path )
+@tmp-path $100 ( -- addr : a built entry path )
+@query $100 ( -- addr : the query bytes )
+@head $80 ( -- addr : the glob's head )
+@tail $80 ( -- addr : the glob's tail )
+@wl $400 ( -- addr : the worklist's packed dir paths )
+@wl-off $80 ( -- addr : the worklist's entry offsets )
+@num-buf $10 ( -- addr : a hex argument's bytes )
+
+@out-path $80 ( -- addr : the scratch out's path, from console args )

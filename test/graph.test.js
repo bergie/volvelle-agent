@@ -26,8 +26,13 @@ import { loadSchemas } from '../lib/schemas.js'
 import { createState } from '../lib/state.js'
 import { readFileSync } from 'node:fs'
 
-// the real check.rom gate (§6)
+// the real check.rom gate (§6) and the access ROMs (§6, AD19)
 const checkRom = new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url)))
+const roms = {
+	read: new Uint8Array(readFileSync(new URL('../toolbin/read.rom', import.meta.url))),
+	list: new Uint8Array(readFileSync(new URL('../toolbin/list.rom', import.meta.url))),
+	search: new Uint8Array(readFileSync(new URL('../toolbin/search.rom', import.meta.url))),
+}
 
 const moduleDir = fileURLToPath(new URL('..', import.meta.url))
 const prompts = loadPrompts(join(moduleDir, 'prompts'))
@@ -132,6 +137,7 @@ async function boot() {
 						return { ok: true, output: { path: staged }, staged: { path: staged, verb: 'placement' } }
 					},
 					check: createChecker({ fs: agentFs, rom: checkRom }).check,
+					roms,
 					identity: 'local',
 				},
 			}),

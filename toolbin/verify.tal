@@ -41,6 +41,8 @@
 @scur $1 ( -- addr : the suffix capture's fill level )
 @ctx-cursor $1 ( -- addr : the context ring's write cursor )
 @rpos $2 ( -- addr : the scan cursor within the chunk )
+@arg-i $1 ( -- addr : the argument index under assembly )
+@arg-cur $2 ( -- addr : the current buffer write cursor )
 @pcur $2 ( -- addr : the copy / ring-walk cursor )
 @tmp $2 ( -- addr : shared temp short )
 @tmp2 $2 ( -- addr : shared temp short )
@@ -53,7 +55,6 @@
 
 |6000
 
-@target-path $80 ( -- addr : the target path from the console args )
 @anchor $100 ( -- addr : the normalized anchor bytes, zero-terminated )
 @prefix $80 ( -- addr : the raw prefix bytes, zero-terminated )
 @suffix $80 ( -- addr : the raw suffix bytes, zero-terminated )
@@ -63,11 +64,11 @@
 
 |0100
 	;meta #06 DEO2
-	;main JSR2
+	( the console vector: the argument assembly, the run follows )
+	;on-args .Console/vector DEO2
 	BRK
 
 @main ( -> )
-	;read-arg JSR2
 	;load-files JSR2
 	( the flyleaf form: no anchor staged verifies trivially )
 	;anchor LDA #00 EQU ?&flyleaf
@@ -114,20 +115,6 @@
 	&yes
 		;str-verified ;emit JSR2
 		#00 .System/state DEO
-		JMP2r
-
-( read the target path from the console args into target-path )
-@read-arg ( -> )
-	;target-path .pcur STZ2
-	&loop
-		.Console/read DEI
-		DUP #00 EQU ?&done
-		DUP #0a EQU ?&done
-		.pcur LDZ2 STA
-		.pcur LDZ2 INC2 .pcur STZ2
-		!&loop
-	&done POP
-	#00 .pcur LDZ2 STA
 		JMP2r
 
 ( stage the anchor and the optional prefix and suffix files )
@@ -197,7 +184,7 @@
 		;match JSR2
 	&ring
 	( the context ring: append the raw byte, the write cursor masking 128 )
-	;ctx-ring .ctx-cursor LDZ #00 SWP ADD2 .cur LDZ STA
+	.cur LDZ ;ctx-ring .ctx-cursor LDZ #00 SWP ADD2 STA
 	.ctx-cursor LDZ INC
 	DUP #80 LTH ?&keep
 	POP #00
@@ -206,7 +193,7 @@
 	( the pending match's suffix capture )
 	.pl-on LDZ #00 EQU ?&done
 	.skip1 LDZ #01 EQU ?&skip-one
-	;s-buf .scur LDZ #00 SWP ADD2 .cur LDZ STA
+	.cur LDZ ;s-buf .scur LDZ #00 SWP ADD2 STA
 	.scur LDZ INC .scur STZ
 	.scur LDZ .slen LDZ EQU ?&capfull
 	!&done
@@ -317,6 +304,12 @@
 
 @meta 00
 	"Verify 0a "Toolbin-anchor-gate 0a 00
+
+~toolbin/args.tal
+@target-path $80 ( -- addr : the target path from the console args )
+
+( the argument table: the target path )
+@args-tbl =target-path
 
 ~toolbin/emit.tal
 ~toolbin/memcmp.tal

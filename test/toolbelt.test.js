@@ -17,6 +17,12 @@ import { fileURLToPath } from 'node:url'
 const checkRom = new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url)))
 // the real VM-mediated placer (§6, AD19): write.rom places through the File device
 const writeRom = new Uint8Array(readFileSync(new URL('../toolbin/write.rom', import.meta.url)))
+// the access ROMs (§6, AD19): the read-only verbs' mechanics run in the VM
+const roms = {
+	read: new Uint8Array(readFileSync(new URL('../toolbin/read.rom', import.meta.url))),
+	list: new Uint8Array(readFileSync(new URL('../toolbin/list.rom', import.meta.url))),
+	search: new Uint8Array(readFileSync(new URL('../toolbin/search.rom', import.meta.url))),
+}
 import { createState } from '../lib/state.js'
 import { MemoryFs } from '../lib/fs-port.js'
 
@@ -40,6 +46,7 @@ function harness(options = {}) {
 				state,
 				place: createPlacer({ fs, rom: writeRom }).place,
 				check: createChecker({ fs, rom: checkRom }).check,
+				roms,
 				pool: options.pool ?? [],
 				runId: options.runId ?? 'batch-20261210-09-0a1b',
 				engine: 'stub/0',

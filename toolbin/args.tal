@@ -1,0 +1,45 @@
+( args.tal — the console vector's argument assembly )
+( The uxn2 CLI convention is also the runner's own delivery: the ROM
+  registers the vector at boot; each delivered byte appends to the
+  current argument buffer, zero-terminated, and the delimiter types
+  advance the argument; after the final argument the vector calls the
+  ROM's own main. This is the stock-VM shape: the ROM behaves identically
+  on the reference core's CLI delivery and on the runner's, per SD40. )
+( The ROM declares the buffer table — args-tbl, one short per argument —
+  and the handler — on-args; this file holds the shared mechanics. )
+
+( the delivered byte appends to the current argument buffer )
+@args-append ( b -- )
+	;args-tbl .arg-i LDZ #00 SWP DUP2 ADD2 ADD2 LDA2
+	.arg-cur LDZ2 ADD2
+	STA
+	.arg-cur LDZ2 INC2 .arg-cur STZ2
+	JMP2r
+
+( the argument ends: zero-terminate the current buffer, advance )
+@args-term ( -- )
+	#00
+	;args-tbl .arg-i LDZ #00 SWP DUP2 ADD2 ADD2 LDA2
+	.arg-cur LDZ2 ADD2
+	STA
+	.arg-i LDZ INC .arg-i STZ
+	#0000 .arg-cur STZ2
+	JMP2r
+
+( the ROM's own console vector: one byte per eval, the delimiter types
+  drive the argument boundaries, the final argument runs @main )
+@on-args ( -> )
+	.Console/read DEI
+	.Console/type DEI
+	#02 EQU ?&append
+		POP
+		;args-term JSR2
+		( the final argument: the ROM's main, once )
+		.Console/type DEI #04 EQU ?&run
+			BRK
+		&run
+			;main JSR2
+			BRK
+	&append
+		;args-append JSR2
+		BRK

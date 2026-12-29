@@ -1,0 +1,94 @@
+( walk.tal — the search walk's primitives: the directory worklist, )
+( string and byte copies, the listing line scanner, the glob's head/tail )
+( check, and the partial-line carry. The worklist holds packed paths with )
+( an entry-offset stack; its bounds are the driver's concern. These are )
+( pure mechanics over the runner's RAM and File devices — no policy here. )
+
+( the directory worklist: packed zero-terminated paths, entries by offset )
+@wl-push ( src* -- )
+	.wl-n LDZ #40 EQU ?&overflow
+	;wl .wl-top LDZ2 ADD2
+	DUP2 .wl-dst STZ2
+	;copy-str JSR2
+	( the entry: wl-off[wl-n*2] = the parked dst — the copy-str's own )
+	( .pend cell is its scratch, so the dst parks in the worklist's own )
+	( cell )
+	.wl-dst LDZ2
+	.wl-n LDZ #00 SWP DUP2 ADD2 ;wl-off ADD2
+	STA2
+	( advance: wl-top += strlen + 1; wl-n += 1 )
+	.pend LDZ2 ;strlen JSR2 NIP2 INC2 .wl-top LDZ2 ADD2 .wl-top STZ2
+	.wl-n LDZ INC .wl-n STZ
+	JMP2r
+	&overflow
+		POP2
+		#01 .aborted STZ
+		JMP2r
+
+@wl-pop ( -- flag )
+	.wl-n LDZ #00 EQU ?&empty
+	.wl-n LDZ #01 SUB
+	#00 SWP DUP2 ADD2 ;wl-off ADD2 LDA2
+	( the entry already holds the absolute path address )
+	;cur-path
+	;copy-str JSR2
+	.wl-n LDZ #01 SUB .wl-n STZ
+	#01
+	JMP2r
+	&empty
+		#00
+		JMP2r
+
+( copy the listing's partial tail line to lbuf[0..]: the next chunk's
+  read appends after it, so the line assembles whole )
+@carry-partial ( -> )
+	;lbuf
+	.pos LDZ2
+	.lend LDZ2 .pos LDZ2 SUB2
+	;copy-n JSR2
+	.lend LDZ2 .pos LDZ2 SUB2 .partial STZ POP
+	JMP2r
+
+( the line end: the first \n in [from, .lend), or .lend itself )
+@find-eol ( from* -- eol* )
+	&loop
+		DUP2 .lend LDZ2 GTH2 ?&end
+		DUP2 LDA #0a EQU ?&end
+		INC2
+		!&loop
+	&end
+		JMP2r
+
+( copy a zero-terminated string )
+@copy-str ( src* dst* -- )
+	( the callers push [src, dst]: the dst rides the top, so it parks )
+	( into .pcur first; the src follows into .pend )
+	.pcur STZ2
+	.pend STZ2
+	&loop
+		.pend LDZ2 LDA DUP #00 EQU ?&end
+		.pcur LDZ2 STA
+		.pend LDZ2 INC2 .pend STZ2
+		.pcur LDZ2 INC2 .pcur STZ2
+		!&loop
+	&end
+		( the terminator rides the stack: the duped zero IS the value )
+		.pcur LDZ2 STA
+		JMP2r
+
+( copy n bytes forward )
+@copy-n ( dst* src* n* -- )
+	.cnt STZ2
+	.pend STZ2
+	.pcur STZ2
+	&loop
+		.cnt LDZ2 #0000 EQU2 ?&done
+		.pend LDZ2 LDA
+		.pcur LDZ2 STA
+		.pend LDZ2 INC2 .pend STZ2
+		.pcur LDZ2 INC2 .pcur STZ2
+		.cnt LDZ2 #0001 SUB2 .cnt STZ2
+		!&loop
+	&done
+		JMP2r
+

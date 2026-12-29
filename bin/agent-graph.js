@@ -96,6 +96,13 @@ const checker = createChecker({ fs, rom: new Uint8Array(readFileSync(new URL('..
 // layer, never in the harness.
 const placer = createPlacer({ fs, rom: new Uint8Array(readFileSync(new URL('../toolbin/write.rom', import.meta.url))) })
 
+// The access ROMs (§6, AD19): the read-only verbs' mechanics run in the VM.
+const roms = {
+	read: new Uint8Array(readFileSync(new URL('../toolbin/read.rom', import.meta.url))),
+	list: new Uint8Array(readFileSync(new URL('../toolbin/list.rom', import.meta.url))),
+	search: new Uint8Array(readFileSync(new URL('../toolbin/search.rom', import.meta.url))),
+}
+
 // Interim (slice 4): the local route is the owner's own tooling — RRCP
 // custody replaces this hook, whose authenticated transport sender is the
 // only owner identity (§3 PR3).
@@ -130,6 +137,7 @@ loader.registerComponent('volvelle-agent', 'Execute', {
 				prompts,
 				place: placer.place,
 				check: checker.check,
+			roms,
 				identity: 'local',
 			},
 		}),

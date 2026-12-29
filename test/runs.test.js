@@ -20,6 +20,12 @@ import { readFileSync } from 'node:fs'
 
 // the real check.rom gate (§6)
 const checkRom = new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url)))
+// the access ROMs (§6, AD19): the read-only verbs' mechanics run in the VM
+const roms = {
+	read: new Uint8Array(readFileSync(new URL('../toolbin/read.rom', import.meta.url))),
+	list: new Uint8Array(readFileSync(new URL('../toolbin/list.rom', import.meta.url))),
+	search: new Uint8Array(readFileSync(new URL('../toolbin/search.rom', import.meta.url))),
+}
 
 const encoder = new TextEncoder()
 const job = (extra = '') => ({
@@ -56,6 +62,7 @@ function harness(options = {}) {
 			return { ok: true, output: { path: staged } }
 		},
 		check: createChecker({ fs, rom: checkRom }).check,
+		roms,
 		identity: 'local',
 		engine: options.engine === undefined
 			? (typeof options.engineExecute === 'function'

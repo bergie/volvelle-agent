@@ -41,19 +41,26 @@
 @f-end $2 ( fences-ok's own bound )
 @verdict-end $2 ( the verdict buffer's write cursor )
 @blanks $1 ( check-msg: the blank-line count )
+@arg-i $1 ( -- addr : the argument index under assembly )
+@arg-cur $2 ( -- addr : the current buffer write cursor )
+
 
 |6000
 
+
 @buf $4000 ( -- addr : the staged bytes, 16 KiB cap )
+
 @verdict $40 ( -- addr : the verdict line under composition )
 
 |0100
 	;meta #06 DEO2
-	;main-run JSR2
+	( the console vector: the argument assembly, the run follows )
+	;on-args .Console/vector DEO2
 	BRK
 
-@main-run ( -> )
-	;read-mode JSR2
+@main ( -> )
+	( the mode letter rides the first argument's first byte )
+	;mode-buf LDA .mode STZ
 	;read-input JSR2
 	;dispatch JSR2
 	( the exit: pass 00, fail 01 — the reason's truth as the exit code )
@@ -61,27 +68,6 @@
 	JMP2r
 
 ( --- the console main ----------------------------------------------------- )
-
-( read the mode letter from the console args; the first argument names )
-( the grammar: msg, rec, md. No letter seen leaves the mode 00. )
-@read-mode ( -> )
-	&loop
-		.Console/read DEI
-		DUP #00 EQU ?&done ( the stream's end: an empty arg queue )
-		DUP #0a EQU ?&done
-		DUP #6d EQU ?&msg ( m )
-		DUP #72 EQU ?&rec ( r )
-		DUP #64 EQU ?&md ( d )
-		POP ( none matched: drop the char )
-		!&loop
-	&msg POP #6d .mode STZ
-		JMP2r
-	&rec POP #72 .mode STZ
-		JMP2r
-	&md POP #64 .mode STZ
-		JMP2r
-	&done POP
-		JMP2r
 
 ( stage the file input into the buffer, chunk by chunk; the read cursor )
 ( advances by the success count each pass )
@@ -149,6 +135,11 @@
 		#0a .Console/write DEO
 		JMP2r
 
+
+~toolbin/args.tal
+@mode-buf $8 ( -- addr : the mode letter, from the console args )
+( the argument table: the mode letter )
+@args-tbl =mode-buf
 
 ~toolbin/text.tal
 ~toolbin/validate.tal

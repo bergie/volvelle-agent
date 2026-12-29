@@ -27,6 +27,12 @@ import { readFileSync } from 'node:fs'
 
 // the real check.rom gate (§6) and the purge.rom the rollback runs
 const checkRom = new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url)))
+// the access ROMs (§6, AD19): the read-only verbs' mechanics run in the VM
+const roms = {
+	read: new Uint8Array(readFileSync(new URL('../toolbin/read.rom', import.meta.url))),
+	list: new Uint8Array(readFileSync(new URL('../toolbin/list.rom', import.meta.url))),
+	search: new Uint8Array(readFileSync(new URL('../toolbin/search.rom', import.meta.url))),
+}
 const purgeRom = new Uint8Array(readFileSync(new URL('../toolbin/purge.rom', import.meta.url)))
 
 const IP = noflo.IP
@@ -58,6 +64,7 @@ function harness(options = {}) {
 			return { ok: true, output: { path: staged }, staged: { path: staged, verb: 'placement' } }
 		},
 		check: createChecker({ fs, rom: checkRom }).check,
+		roms,
 		identity: 'local',
 		resolveRecipient: () => null,
 		readLedger: options.readLedger,
@@ -125,7 +132,8 @@ test('the fan-out gate: the per-run fetch budget fails closed at the tool layer 
 	const state = createState(new MemoryFs())
 	const schemas = loadSchemas(new URL('../schemas', import.meta.url).pathname)
 	const toolbelt = createToolbelt(
-		{ fs, root: 'apps/agent', validate: schemas.compile, state, place: async () => ({ ok: true, output: {} }), check: createChecker({ fs, rom: checkRom }).check, pool: ['https://example.com/a', 'https://example.com/b', 'https://example.com/c'], runId: 'r', engine: 'stub/0', fetchBudget: 2 },
+		{ fs, root: 'apps/agent', validate: schemas.compile, state, place: async () => ({ ok: true, output: {} }), check: createChecker({ fs, rom: checkRom }).check,
+		roms, pool: ['https://example.com/a', 'https://example.com/b', 'https://example.com/c'], runId: 'r', engine: 'stub/0', fetchBudget: 2 },
 		PROFILE_VERBS['R-own'],
 	)
 	assert.equal((await toolbelt.fetchEnqueue({ url: 'https://example.com/a', reason: 'r' })).ok, true)
@@ -248,6 +256,7 @@ test('the E1′ autonomy scoping: a scoped run fetches only within warmed domain
 				state,
 				place: async () => ({ ok: true, output: {} }),
 				check: createChecker({ fs, rom: checkRom }).check,
+		roms,
 				pool: ['https://fresh.example/article', 'https://warm.example/a', 'https://warm.example/b', 'urn:ietf:rfc:4838'],
 				runId: 'r',
 				engine: 'stub/0',
@@ -271,7 +280,8 @@ test('the E1′ autonomy scoping: a scoped run fetches only within warmed domain
 	assert.equal(pinned.ok, true)
 	// an unscoped run keeps full grounded autonomy (no E1′ gate)
 	const unscoped = createToolbelt(
-		{ fs, root: 'apps/agent', validate: schemas.compile, state, place: async () => ({ ok: true, output: {} }), check: createChecker({ fs, rom: checkRom }).check, pool: ['https://fresh.example/article'], runId: 'r', engine: 'stub/0', scoping: { scoped: false, warmed: [] } },
+		{ fs, root: 'apps/agent', validate: schemas.compile, state, place: async () => ({ ok: true, output: {} }), check: createChecker({ fs, rom: checkRom }).check,
+		roms, pool: ['https://fresh.example/article'], runId: 'r', engine: 'stub/0', scoping: { scoped: false, warmed: [] } },
 		PROFILE_VERBS['R-own'],
 	)
 	assert.equal((await unscoped.fetchEnqueue({ url: 'https://fresh.example/article', reason: 'r' })).ok, true)

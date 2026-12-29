@@ -23,6 +23,8 @@
 @rpos $2 ( -- addr : the staged-read cursor )
 @line-start $2 ( -- addr : the current plan line's start )
 @line-end $2 ( -- addr : the current plan line's end )
+@arg-i $1 ( -- addr : the argument index under assembly )
+@arg-cur $2 ( -- addr : the current buffer write cursor )
 @pcur $2 ( -- addr : the path copy's write cursor )
 @tmp $2 ( -- addr : shared temp )
 @tmp2 $2 ( -- addr : shared temp )
@@ -32,39 +34,23 @@
 
 |6000
 
+
 @buf $2000 ( -- addr : the staged plan, 8 KiB cap )
-@plan-path $80 ( -- addr : the plan path from the console args, zero-terminated )
+
 @line-path $100 ( -- addr : the current line's path, zero-terminated )
 
 |0100
 	;meta #06 DEO2
-	;main JSR2
+	( the console vector: the argument assembly, the run follows )
+	;on-args .Console/vector DEO2
 	BRK
 
 @main ( -> )
-	;read-arg JSR2
 	;read-plan JSR2
 	;walk-plan JSR2
 	( the completed purge halts 00 )
 	#00 .System/state DEO
 	JMP2r
-
-( read the plan path from the console args into plan-path: the uxn2 )
-( convention's characters, the stream's 0 or newline ending it )
-@read-arg ( -> )
-	;plan-path .pcur STZ2
-	&loop
-		.Console/read DEI
-		DUP #00 EQU ?&done
-		DUP #0a EQU ?&done
-		( store the char, advance the cursor )
-		.pcur LDZ2 STA
-		.pcur LDZ2 INC2 .pcur STZ2
-		!&loop
-	&done POP
-	( the zero terminator )
-	#00 .pcur LDZ2 STA
-		JMP2r
 
 ( stage the plan file into the buffer, chunk by chunk )
 @read-plan ( -> )
@@ -158,5 +144,11 @@
 @meta 00
 	"Purge 0a "Toolbin-rollback-purge 0a 00
 
+~toolbin/args.tal
 ~toolbin/emit.tal
 ~toolbin/memcmp.tal
+
+@plan-path $80 ( -- addr : the plan path from the console args, zero-terminated )
+
+( the argument table: the plan path )
+@args-tbl =plan-path

@@ -94,6 +94,13 @@ const checker = createChecker({ fs, rom: new Uint8Array(readFileSync(new URL('..
 // layer, never in the harness.
 const placer = createPlacer({ fs, rom: new Uint8Array(readFileSync(new URL('../toolbin/write.rom', import.meta.url))) })
 
+// The access ROMs (§6, AD19): the read-only verbs' mechanics run in the VM.
+const roms = {
+	read: new Uint8Array(readFileSync(new URL('../toolbin/read.rom', import.meta.url))),
+	list: new Uint8Array(readFileSync(new URL('../toolbin/list.rom', import.meta.url))),
+	search: new Uint8Array(readFileSync(new URL('../toolbin/search.rom', import.meta.url))),
+}
+
 /** The shared drain cycle over this boot's configuration. */
 const runCycle = () =>
 	cycle({
@@ -115,6 +122,7 @@ const runCycle = () =>
 			prompts,
 			place: placer.place,
 			check: checker.check,
+			roms,
 			identity: 'local',
 		},
 	})

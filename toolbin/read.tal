@@ -1,0 +1,145 @@
+( read.tal — the toolbin's chunked read: copy a bounded slice of one )
+( staged file into the scratch out, the read mechanics in the ROM. )
+( Mechanics only: the harness validates the verb fields, names target, )
+( offset, cap, and out on the console, and grants the mount policy; every )
+( sandbox boundary — containment, caps — lives in the runner's device )
+( layer. The offset is 8 hex digits (32 bits), the cap 4 (16 bits): the )
+( skip past the offset reads through 4 KiB discard chunks, bounded by the )
+( cycle budget. An offset at or past EOF yields an empty out. Console: )
+( `refused` when the out write is denied — fail closed. System/state 00 )
+( read, 01 refused. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+
+|0000
+
+@arg-i $1 ( -- addr : the argument index under assembly )
+@arg-cur $2 ( -- addr : the current buffer write cursor )
+@pcur $2 ( -- addr : the path write cursor )
+@cnt $1 ( -- addr : the hex digit cursor )
+@lim $1 ( -- addr : the hex digit count )
+@dig $1 ( -- addr : the digit value under accumulation )
+@hi $2 ( -- addr : the parse accumulator, high half )
+@lo $2 ( -- addr : the parse accumulator, low half )
+@off-hi $2 ( -- addr : the offset's high half )
+@off-lo $2 ( -- addr : the offset's low half )
+@max $2 ( -- addr : the chunk cap )
+@total $2 ( -- addr : the chunk's byte count )
+
+|0100
+	;meta #06 DEO2
+	( the console vector: the argument assembly, the run follows )
+	;on-args .Console/vector DEO2
+	BRK
+
+@main ( -> )
+	;num-buf #08 ;parse-hex JSR2
+	.hi LDZ2 .off-hi STZ2
+	.lo LDZ2 .off-lo STZ2
+	;num-buf2 #04 ;parse-hex JSR2
+	.lo LDZ2 .max STZ2
+	( open the target )
+	;src-path .File1/name DEO2
+	#1000 .File1/length DEO2
+	( skip past the offset in 4 KiB discard chunks )
+	&skip
+		.off-hi LDZ2 #0000 EQU2 .off-lo LDZ2 #1000 LTH2 AND ?&skip-tail
+		;buf .File1/read DEO2
+		.File1/success DEI2 #0000 EQU2 ?&empty
+		.off-lo LDZ2 #1000 LTH2 ?&borrow
+		.off-lo LDZ2 #1000 SUB2 .off-lo STZ2
+		!&skip
+	&borrow
+		.off-hi LDZ2 #0001 SUB2 .off-hi STZ2
+		.off-lo LDZ2 #f000 ADD2 .off-lo STZ2
+		!&skip
+	&skip-tail
+		( the offset's tail bytes, discarded )
+		.off-lo LDZ2 #0000 EQU2 ?&chunked
+		.off-lo LDZ2 .File1/length DEO2
+		;buf .File1/read DEO2
+		.File1/success DEI2 #0000 EQU2 ?&empty
+	&chunked
+		.max LDZ2 .File1/length DEO2
+		;buf .File1/read DEO2
+		.File1/success DEI2 DUP2 .total STZ2
+		#0000 EQU2 ?&empty
+		( place the chunk in the scratch out — one write, atomic )
+		;out-path .File2/name DEO2
+		.total LDZ2 .File2/length DEO2
+		;buf .File2/write DEO2
+		.File2/success DEI2 .total LDZ2 EQU2 ?&ok
+			( the out write refused — fail closed )
+			;str-refused ;emit JSR2
+			#01 .System/state DEO
+			JMP2r
+	&ok
+		#00 .System/state DEO
+		JMP2r
+	&empty
+		( the offset sits at or past EOF: no out file, the harness )
+		( reads the absence as an empty chunk — the honest result )
+		#00 .System/state DEO
+		JMP2r
+
+( parse up to 8 hex digits into the hi:lo accumulator — the harness's )
+( composed args are hex, so no decimal arithmetic rides the ROM )
+@parse-hex ( buf* count -- )
+	.lim STZ
+	#00 .cnt STZ
+	#0000 .hi STZ2
+	#0000 .lo STZ2
+	&loop
+		.cnt LDZ .lim LDZ EQU ?&done
+		( the digit at buf+cnt — the buffer rides through )
+		DUP2 .cnt LDZ #00 SWP ADD2 LDA
+		( lowercase a-f: -0x57; uppercase: -0x37; digit: -0x30 )
+		DUP #60 GTH ?&alpha
+		DUP #40 GTH ?&upper
+		#30 SUB
+		!&accum
+	&alpha
+		#57 SUB
+		!&accum
+	&upper
+		#37 SUB
+	&accum
+		( the digit parks in its cell: the hi/lo updates juggle shorts )
+		.dig STZ
+		( hi' = (hi << 4) | (lo >> 12) )
+		.hi LDZ2 #40 SFT2
+		.lo LDZ2 #0c SFT2 EOR2
+		.hi STZ2
+		( lo' = (lo << 4) | digit — the digit zero-extends to a short )
+		.lo LDZ2 #40 SFT2
+		.dig LDZ #00 SWP EOR2
+		.lo STZ2
+		.cnt LDZ INC .cnt STZ
+		!&loop
+	&done
+		POP2
+		JMP2r
+
+~toolbin/args.tal
+~toolbin/emit.tal
+
+( --- the constants and buffers -------------------------------------------- )
+
+@str-refused "refused 00
+
+@meta 00
+	"Read 0a "Toolbin-chunked-read 0a 00
+
+
+( the argument table: target, offset, cap, out )
+@args-tbl =src-path =num-buf =num-buf2 =out-path
+
+|0800 @buf $1000 ( -- addr : the chunk and the discard window )
+@src-path $80 ( -- addr : the target's path, from console args )
+@num-buf2 $10 ( -- addr : the cap argument's bytes )
+@out-path $80 ( -- addr : the scratch out's path, from console args )
+@num-buf $10 ( -- addr : a hex argument's bytes )
+
