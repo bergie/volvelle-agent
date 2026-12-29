@@ -16,7 +16,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const toolbin = join(root, 'toolbin')
 
 /** @type {string[]} */
-const roms = ['check', 'probe-copy', 'purge']
+const roms = ['check', 'probe-copy', 'purge', 'verify']
 let failed = false
 for (const name of roms) {
 	/** @type {any} */

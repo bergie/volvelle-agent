@@ -146,17 +146,6 @@
 	&at-end
 		JMP2r
 
-( print a zero-terminated string to the console )
-@emit ( ptr* -- )
-	&loop
-		LDAk ?&more
-		POP2
-		JMP2r
-	&more
-		LDAk .Console/write DEO
-		INC2
-		!&loop
-
 ( --- the constants -------------------------------------------------------- )
 
 @str-purge "purge 20 00
@@ -169,4 +158,5 @@
 @meta 00
 	"Purge 0a "Toolbin-rollback-purge 0a 00
 
+~toolbin/emit.tal
 ~toolbin/memcmp.tal

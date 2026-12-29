@@ -1,0 +1,165 @@
+( --- the validators ------------------------------------------------------- )
+
+( msg: the spool message grammar — headers, one blank line, a body, the )
+( --end-- terminator, the 2048-byte cap, a schema header. )
+@check-msg ( buf* len* -- reason* )
+	.len STZ2
+	.ptr STZ2
+	.len LDZ2 #0800 GTH2 ?&size
+	.ptr LDZ2 .len LDZ2 ADD2 .end STZ2
+	( the terminator: strip one trailing newline, then --end-- )
+	.end LDZ2 #0001 SUB2 LDA #0a NEQ ?&term-plain
+	.end LDZ2 #0001 SUB2 .end STZ2
+	&term-plain
+	.end LDZ2 #0007 SUB2 ;str-end #07 ;memcmp JSR2
+	#00 EQU ?&term
+	( the content region: [buf, end-7) )
+	.end LDZ2 #0007 SUB2 .end STZ2
+	( exactly one blank line over the whole region )
+	;buf .end LDZ2 ;count-blanks JSR2
+	.blanks LDZ #01 NEQ ?&blank
+	( the headers section must be non-empty )
+	;buf LDA #0a EQU ?&blank
+	( every line a field/continuation/tab-row )
+	;buf .end LDZ2 ;walk-lines JSR2
+	#00 EQU ?&field
+	( the schema header required )
+	;buf .end LDZ2 ;has-schema JSR2
+	#00 EQU ?&schema
+		#0000
+		JMP2r
+	&size
+		;reason-size
+		JMP2r
+	&term
+		;reason-term
+		JMP2r
+	&blank
+		;reason-blank
+		JMP2r
+	&field
+		;reason-field
+		JMP2r
+	&schema
+		;reason-schema
+		JMP2r
+
+( rec: the recfile grammar — blank-line separated records of single-line )
+( field lines; the 2048-byte cap. )
+@check-rec ( buf* len* -- reason* )
+	.len STZ2
+	.ptr STZ2
+	.len LDZ2 #0800 GTH2 ?&size
+	.ptr LDZ2 .len LDZ2 ADD2 .end STZ2
+	;buf .end LDZ2 ;walk-lines JSR2
+	#00 EQU ?&field
+		#0000
+		JMP2r
+	&size
+		;reason-size
+		JMP2r
+	&field
+		;reason-field
+		JMP2r
+
+( md: the agent-draft frontmatter Markdown profile — the mandated )
+( frontmatter, no raw HTML, no remote-reference images, no )
+( transclusions, no executable query-language fences. )
+@walk-lines ( from* to* -- flag )
+	.end STZ2
+	.ptr STZ2
+	&outer
+		.ptr LDZ2 .line-start STZ2
+		&inner
+			.ptr LDZ2 .end LDZ2 GTH2 ?&line-done
+			.ptr LDZ2 LDA #0a EQU ?&line-done
+			.ptr LDZ2 INC2 .ptr STZ2
+			!&inner
+		&line-done
+		.ptr LDZ2 .line-end STZ2
+		( validate this line: empty passes, else the field rules )
+		.line-start LDZ2 .line-end LDZ2 EQU2 ?&line-ok
+		.line-start LDZ2 .line-end LDZ2 ;line-ok JSR2
+		#00 EQU ?&bad
+		&line-ok
+		( advance past the newline when there is one )
+		.ptr LDZ2 .end LDZ2 EQU2 ?&at-end
+		.ptr LDZ2 INC2 .ptr STZ2
+		.ptr LDZ2 .end LDZ2 LTH2 ?&outer
+	&at-end
+		#01
+		JMP2r
+	&bad
+		#00
+		JMP2r
+
+( one line's field check: 1 when it passes — a continuation (a leading )
+( space), or a field: key then colon then space, or key then colon then )
+( tab (the row form; tabs ride the row's tail). )
+@line-ok ( ls* le* -- flag )
+	.line-end STZ2
+	.line-start STZ2
+	( a leading space: continuation )
+	.line-start LDZ2 LDA #20 EQU ?&ok
+	( a leading tab: never — the row form keeps key: first )
+	.line-start LDZ2 LDA #09 EQU ?&tabkey
+	( scan for the colon; a tab in the key part fails )
+	.line-start LDZ2 .l-cur STZ2
+	&scan
+		.l-cur LDZ2 .line-end LDZ2 GTH2 ?&bad
+		.l-cur LDZ2 LDA
+		DUP #3a EQU ?&colon ( : )
+		DUP #09 EQU ?&tabkey ( tab in the key part )
+		POP ( the scanned char )
+		.l-cur LDZ2 INC2 .l-cur STZ2
+		!&scan
+	&colon
+		POP ( the scanned char )
+		( the colon cannot end the line )
+		.l-cur LDZ2 INC2 .line-end LDZ2 GTH2 ?&bad
+		.l-cur LDZ2 INC2 LDA
+		DUP #20 EQU ?&space ( the field form: key: value )
+		DUP #09 EQU ?&row ( the row form: key:\tcells )
+		POP ( the char after the colon — neither form )
+		!&bad
+	&space POP
+		!&ok
+	&row POP
+		!&ok
+	&tabkey POP
+		!&bad
+	&ok
+		#01
+		JMP2r
+	&bad
+		#00
+		JMP2r
+
+( scan the lines for the required frontmatter keys, setting .keys bits: )
+( author run_id status computed-by sources = bits 0-4 )
+@has-schema ( from* to* -- flag )
+	.end STZ2
+	.ptr STZ2
+	&outer
+		.ptr LDZ2 .line-start STZ2
+		&inner
+			.ptr LDZ2 .end LDZ2 GTH2 ?&line-done
+			.ptr LDZ2 LDA #0a EQU ?&line-done
+			.ptr LDZ2 INC2 .ptr STZ2
+			!&inner
+		&line-done
+		.line-start LDZ2 ;str-schema #07 ;memcmp JSR2 ?&yes
+		.ptr LDZ2 .end LDZ2 EQU2 ?&at-end
+		.ptr LDZ2 INC2 .ptr STZ2
+		.ptr LDZ2 .end LDZ2 LTH2 ?&outer
+	&at-end
+		#00
+		JMP2r
+	&yes
+		#01
+		JMP2r
+
+( the body scan over [from, to): 1 when it passes — no transclusions )
+( (![[]), no remote-reference images (![), no raw HTML (< + a tag byte), )
+( no executable query-language fences, no control bytes beyond newline )
+( and tab. )

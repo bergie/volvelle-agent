@@ -1,165 +1,322 @@
-( --- the validators ------------------------------------------------------- )
+( verify.tal — the §5 anti-fabrication gate, the toolbin's verify.rom )
+( (AD19): the harness must refuse to compose a margin record without a )
+( verified gate result, so the gate runs inside the sandboxed VM runner )
+( over the working root. The harness stages the inputs — the anchor )
+( pre-normalized through the same normalize() that derives m- ids, plus )
+( optional raw prefix and suffix files — and the gate streams the )
+( target's current bytes, searching them for the normalized anchor: )
+( zero matches rejects, one match verifies, several matches resolve )
+( through the raw prefix/suffix context per §11.6's fallback )
+( disambiguation — exactly one candidate fitting the staged context )
+( verifies. An omitted anchor is the §11.8 flyleaf form and verifies )
+( trivially; an anchor shorter than the 8-character minimum rejects. )
+( Console: the verdict line (`verified`, `short-anchor`, `no-match`, )
+( `ambiguous`), System/state 00 verified / 01 rejected. The match )
+( restarts on the anchor's first byte; a self-overlapping anchor may )
+( miss — fail closed. The context window is the 128-byte ring. This )
+( ROM is pure matching mechanics: every sandbox boundary — containment, )
+( caps, mount policy — lives in the runner's device layer. )
 
-( msg: the spool message grammar — headers, one blank line, a body, the )
-( --end-- terminator, the 2048-byte cap, a schema header. )
-@check-msg ( buf* len* -- reason* )
-	.len STZ2
-	.ptr STZ2
-	.len LDZ2 #0800 GTH2 ?&size
-	.ptr LDZ2 .len LDZ2 ADD2 .end STZ2
-	( the terminator: strip one trailing newline, then --end-- )
-	.end LDZ2 #0001 SUB2 LDA #0a NEQ ?&term-plain
-	.end LDZ2 #0001 SUB2 .end STZ2
-	&term-plain
-	.end LDZ2 #0007 SUB2 ;str-end #07 ;memcmp JSR2
-	#00 EQU ?&term
-	( the content region: [buf, end-7) )
-	.end LDZ2 #0007 SUB2 .end STZ2
-	( exactly one blank line over the whole region )
-	;buf .end LDZ2 ;count-blanks JSR2
-	.blanks LDZ #01 NEQ ?&blank
-	( the headers section must be non-empty )
-	;buf LDA #0a EQU ?&blank
-	( every line a field/continuation/tab-row )
-	;buf .end LDZ2 ;walk-lines JSR2
-	#00 EQU ?&field
-	( the schema header required )
-	;buf .end LDZ2 ;has-schema JSR2
-	#00 EQU ?&schema
-		#0000
-		JMP2r
-	&size
-		;reason-size
-		JMP2r
-	&term
-		;reason-term
-		JMP2r
-	&blank
-		;reason-blank
-		JMP2r
-	&field
-		;reason-field
-		JMP2r
-	&schema
-		;reason-schema
-		JMP2r
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
 
-( rec: the recfile grammar — blank-line separated records of single-line )
-( field lines; the 2048-byte cap. )
-@check-rec ( buf* len* -- reason* )
-	.len STZ2
-	.ptr STZ2
-	.len LDZ2 #0800 GTH2 ?&size
-	.ptr LDZ2 .len LDZ2 ADD2 .end STZ2
-	;buf .end LDZ2 ;walk-lines JSR2
-	#00 EQU ?&field
-		#0000
-		JMP2r
-	&size
-		;reason-size
-		JMP2r
-	&field
-		;reason-field
-		JMP2r
+|0000
 
-( md: the agent-draft frontmatter Markdown profile — the mandated )
-( frontmatter, no raw HTML, no remote-reference images, no )
-( transclusions, no executable query-language fences. )
-@walk-lines ( from* to* -- flag )
-	.end STZ2
-	.ptr STZ2
-	&outer
-		.ptr LDZ2 .line-start STZ2
-		&inner
-			.ptr LDZ2 .end LDZ2 GTH2 ?&line-done
-			.ptr LDZ2 LDA #0a EQU ?&line-done
-			.ptr LDZ2 INC2 .ptr STZ2
-			!&inner
-		&line-done
-		.ptr LDZ2 .line-end STZ2
-		( validate this line: empty passes, else the field rules )
-		.line-start LDZ2 .line-end LDZ2 EQU2 ?&line-ok
-		.line-start LDZ2 .line-end LDZ2 ;line-ok JSR2
-		#00 EQU ?&bad
-		&line-ok
-		( advance past the newline when there is one )
-		.ptr LDZ2 .end LDZ2 EQU2 ?&at-end
-		.ptr LDZ2 INC2 .ptr STZ2
-		.ptr LDZ2 .end LDZ2 LTH2 ?&outer
-	&at-end
-		#01
-		JMP2r
-	&bad
-		#00
-		JMP2r
+@mlen $1 ( -- addr : the match state, the matched prefix's length )
+@alen $1 ( -- addr : the normalized anchor's length )
+@matches $1 ( -- addr : the full-match count )
+@qualified $1 ( -- addr : the matches the staged context disambiguates )
+@prefix-on $1 ( -- addr : a non-empty prefix file was staged )
+@suffix-on $1 ( -- addr : a non-empty suffix file was staged )
+@pl-on $1 ( -- addr : a match is pending its suffix window )
+@pend-q $1 ( -- addr : the pending match's prefix verdict )
+@s-ok $1 ( -- addr : the pending match's suffix verdict )
+@slen $1 ( -- addr : the suffix's byte length, cached at match time )
+@anchor-on $1 ( -- addr : the loader's flag for the anchor file )
+@plen $1 ( -- addr : the prefix's byte length, cached at match time )
+@skip1 $1 ( -- addr : the capture skips the match's own last byte )
+@cur $1 ( -- addr : the byte under the matcher )
+@clen $2 ( -- addr : the staging chunk's byte count )
+@scur $1 ( -- addr : the suffix capture's fill level )
+@ctx-cursor $1 ( -- addr : the context ring's write cursor )
+@rpos $2 ( -- addr : the scan cursor within the chunk )
+@pcur $2 ( -- addr : the copy / ring-walk cursor )
+@tmp $2 ( -- addr : shared temp short )
+@tmp2 $2 ( -- addr : shared temp short )
+@lf-buf $2 ( -- addr : the loader's buffer pointer )
+@lf-max $2 ( -- addr : the loader's byte cap )
+@lf-flag $2 ( -- addr : the loader's flag cell pointer )
+@v-a $2 ( -- addr : memcmp's left operand )
+@v-b $2 ( -- addr : memcmp's right operand )
+@v-n $1 ( -- addr : memcmp's byte count / the loader's flag cell )
 
-( one line's field check: 1 when it passes — a continuation (a leading )
-( space), or a field: key then colon then space, or key then colon then )
-( tab (the row form; tabs ride the row's tail). )
-@line-ok ( ls* le* -- flag )
-	.line-end STZ2
-	.line-start STZ2
-	( a leading space: continuation )
-	.line-start LDZ2 LDA #20 EQU ?&ok
-	( a leading tab: never — the row form keeps key: first )
-	.line-start LDZ2 LDA #09 EQU ?&tabkey
-	( scan for the colon; a tab in the key part fails )
-	.line-start LDZ2 .l-cur STZ2
-	&scan
-		.l-cur LDZ2 .line-end LDZ2 GTH2 ?&bad
-		.l-cur LDZ2 LDA
-		DUP #3a EQU ?&colon ( : )
-		DUP #09 EQU ?&tabkey ( tab in the key part )
-		POP ( the scanned char )
-		.l-cur LDZ2 INC2 .l-cur STZ2
-		!&scan
-	&colon
-		POP ( the scanned char )
-		( the colon cannot end the line )
-		.l-cur LDZ2 INC2 .line-end LDZ2 GTH2 ?&bad
-		.l-cur LDZ2 INC2 LDA
-		DUP #20 EQU ?&space ( the field form: key: value )
-		DUP #09 EQU ?&row ( the row form: key:\tcells )
-		POP ( the char after the colon — neither form )
-		!&bad
-	&space POP
-		!&ok
-	&row POP
-		!&ok
-	&tabkey POP
-		!&bad
-	&ok
-		#01
+|6000
+
+@target-path $80 ( -- addr : the target path from the console args )
+@anchor $100 ( -- addr : the normalized anchor bytes, zero-terminated )
+@prefix $80 ( -- addr : the raw prefix bytes, zero-terminated )
+@suffix $80 ( -- addr : the raw suffix bytes, zero-terminated )
+@ctx-ring $80 ( -- addr : the last 128 raw bytes, ring order )
+@s-buf $80 ( -- addr : the raw bytes captured after the pending match )
+@buf $1000 ( -- addr : a staging chunk, 4 KiB )
+
+|0100
+	;meta #06 DEO2
+	;main JSR2
+	BRK
+
+@main ( -> )
+	;read-arg JSR2
+	;load-files JSR2
+	( the flyleaf form: no anchor staged verifies trivially )
+	;anchor LDA #00 EQU ?&flyleaf
+	( the minimum: 8 normalized characters )
+	.alen LDZ #07 GTH ?&sized
+	;str-short ;emit JSR2
+	#01 .System/state DEO
 		JMP2r
-	&bad
-		#00
+	&flyleaf
+		;str-verified ;emit JSR2
+		#00 .System/state DEO
+		JMP2r
+	&sized
+		#00 .matches STZ
+		#00 .qualified STZ
+		#00 .pl-on STZ
+		#00 .mlen STZ
+		#00 .ctx-cursor STZ
+		;target-path .File1/name DEO2
+		#1000 .File1/length DEO2
+		;scan JSR2
+		( the stream ended: settle a pending capture )
+		.pl-on LDZ #01 EQU ?&settle
+		;verdict JSR2
+		JMP2r
+	&settle
+		;finalize JSR2
+		;verdict JSR2
 		JMP2r
 
-( scan the lines for the required frontmatter keys, setting .keys bits: )
-( author run_id status computed-by sources = bits 0-4 )
-@has-schema ( from* to* -- flag )
-	.end STZ2
-	.ptr STZ2
-	&outer
-		.ptr LDZ2 .line-start STZ2
-		&inner
-			.ptr LDZ2 .end LDZ2 GTH2 ?&line-done
-			.ptr LDZ2 LDA #0a EQU ?&line-done
-			.ptr LDZ2 INC2 .ptr STZ2
-			!&inner
-		&line-done
-		.line-start LDZ2 ;str-schema #07 ;memcmp JSR2 ?&yes
-		.ptr LDZ2 .end LDZ2 EQU2 ?&at-end
-		.ptr LDZ2 INC2 .ptr STZ2
-		.ptr LDZ2 .end LDZ2 LTH2 ?&outer
-	&at-end
-		#00
+( the verdict: zero matches rejects; one match verifies; several resolve )
+( through the staged context — exactly one candidate fitting it verifies )
+@verdict ( -> )
+	.matches LDZ #00 EQU ?&no-match
+	.matches LDZ #01 EQU ?&yes
+	.qualified LDZ #01 EQU ?&yes
+	;str-ambiguous ;emit JSR2
+	#01 .System/state DEO
+	JMP2r
+	&no-match
+		;str-no-match ;emit JSR2
+		#01 .System/state DEO
 		JMP2r
 	&yes
-		#01
+		;str-verified ;emit JSR2
+		#00 .System/state DEO
 		JMP2r
 
-( the body scan over [from, to): 1 when it passes — no transclusions )
-( (![[]), no remote-reference images (![), no raw HTML (< + a tag byte), )
-( no executable query-language fences, no control bytes beyond newline )
-( and tab. )
+( read the target path from the console args into target-path )
+@read-arg ( -> )
+	;target-path .pcur STZ2
+	&loop
+		.Console/read DEI
+		DUP #00 EQU ?&done
+		DUP #0a EQU ?&done
+		.pcur LDZ2 STA
+		.pcur LDZ2 INC2 .pcur STZ2
+		!&loop
+	&done POP
+	#00 .pcur LDZ2 STA
+		JMP2r
+
+( stage the anchor and the optional prefix and suffix files )
+@load-files ( -> )
+	;anchor-name ;anchor #0080 ;anchor-on ;load-file JSR2
+	;prefix-name ;prefix #0080 ;prefix-on ;load-file JSR2
+	;suffix-name ;suffix #0080 ;suffix-on ;load-file JSR2
+	( the anchor's length: the normalized form's byte count )
+	;anchor ;strlen JSR2 SWP POP .alen STZ
+		JMP2r
+
+( read one file into a zero-terminated buffer; sets the byte at the )
+( flag cell to 01 when the file held a non-empty payload )
+@load-file ( name* buf* max* flag* -- )
+	.lf-flag STZ2
+	.lf-max STZ2
+	.lf-buf STZ2
+	( absent or empty: the buffer zero-terminates immediately, the flag clears )
+	#00 .lf-buf LDZ2 STA
+	#00 .lf-flag LDZ2 STA
+	.File1/name DEO2
+	.lf-max LDZ2 .File1/length DEO2
+	.lf-buf LDZ2 .File1/read DEO2
+	.File1/success DEI2
+	#0000 EQU2 ?&done
+	( zero-terminate after the read count and raise the flag )
+	#00 .lf-buf LDZ2 .File1/success DEI2 ADD2 STA
+	#01 .lf-flag LDZ2 STA
+	&done
+		JMP2r
+
+( the streaming scan: 4 KiB chunks, the matcher byte by byte )
+@scan ( -> )
+	&chunk
+		;buf .File1/read DEO2
+		.File1/success DEI2 .clen STZ2
+		.clen LDZ2 #0000 EQU2 ?&done
+		#0000 .rpos STZ2
+		&byte
+			.rpos LDZ2 .clen LDZ2 EQU2 ?&chunk
+			;buf .rpos LDZ2 ADD2 LDA .cur STZ
+			;consume JSR2
+			.rpos LDZ2 INC2 .rpos STZ2
+			!&byte
+	&done
+		JMP2r
+
+( one raw byte rides .cur: the matcher decides, the context ring and )
+( the pending suffix capture follow. The ring append happens for every )
+( byte, so at a match the cursor sits alen-1 slots into the anchor )
+@consume ( -- )
+	( the matcher first )
+	.mlen LDZ #00 EQU ?&enter
+	( mid-match: the byte continues or breaks the run )
+	;anchor .mlen LDZ #00 SWP ADD2 LDA .cur LDZ EQU ?&advance
+	.cur LDZ ;anchor LDA EQU ?&enter
+	#00 .mlen STZ
+	!&ring
+	&enter
+		#01 .mlen STZ
+		!&ring
+	&advance
+		.mlen LDZ INC .mlen STZ
+		.mlen LDZ .alen LDZ EQU ?&hit
+		!&ring
+	&hit
+		;match JSR2
+	&ring
+	( the context ring: append the raw byte, the write cursor masking 128 )
+	;ctx-ring .ctx-cursor LDZ #00 SWP ADD2 .cur LDZ STA
+	.ctx-cursor LDZ INC
+	DUP #80 LTH ?&keep
+	POP #00
+	&keep
+	.ctx-cursor STZ
+	( the pending match's suffix capture )
+	.pl-on LDZ #00 EQU ?&done
+	.skip1 LDZ #01 EQU ?&skip-one
+	;s-buf .scur LDZ #00 SWP ADD2 .cur LDZ STA
+	.scur LDZ INC .scur STZ
+	.scur LDZ .slen LDZ EQU ?&capfull
+	!&done
+	&capfull
+		;finalize JSR2
+		JMP2r
+	&skip-one
+		#00 .skip1 STZ
+	&done
+		JMP2r
+
+( a full match: count it, take the prefix verdict, open the suffix )
+( capture — or finalize immediately when no suffix is staged )
+@match ( -- )
+	.matches LDZ INC .matches STZ
+	#00 .pend-q STZ
+	.prefix-on LDZ #00 EQU ?&free
+	;prefix-ok JSR2 .pend-q STZ
+	!&scap
+	&free
+		#01 .pend-q STZ
+	&scap
+	.suffix-on LDZ #00 EQU ?&now
+	( the capture skips the match's own last byte )
+	#01 .skip1 STZ
+	#00 .scur STZ
+	;suffix ;strlen JSR2 SWP POP .slen STZ
+	#01 .pl-on STZ
+		JMP2r
+	&now
+		;finalize JSR2
+		JMP2r
+
+( the pending match's suffix window settled: count the qualified )
+@finalize ( -- )
+	#00 .pl-on STZ
+	#01 .s-ok STZ
+	.suffix-on LDZ #01 EQU ?&seval
+	!&apply
+	&seval
+		;suffix-ok JSR2 .s-ok STZ
+	&apply
+	.pend-q LDZ .s-ok LDZ AND #01 EQU ?&q
+	JMP2r
+	&q
+		.qualified LDZ INC .qualified STZ
+		JMP2r
+
+( the prefix verdict: the ring's pl bytes before the match's start )
+( equal the staged prefix — the ring cursor points past the last )
+( appended byte, and the match's first alen-1 own bytes ride the ring's )
+( tail, so the window ends alen-1 slots back )
+@prefix-ok ( -- flag )
+	;prefix ;strlen JSR2 SWP POP .plen STZ
+	( the window's first slot: (cursor + 128 - (alen - 1) - plen) & 127 )
+	.ctx-cursor LDZ #00 SWP
+	#0080 ADD2
+	.alen LDZ #01 SUB #00 SWP SUB2
+	.plen LDZ #00 SWP SUB2
+	#007f AND2
+	.pcur STZ2
+	#00 .tmp STZ
+	&loop
+		.tmp LDZ .plen LDZ LTH ?&step
+		#01
+		JMP2r
+	&step
+		;prefix .tmp LDZ ADD2 LDA
+		;ctx-ring .pcur LDZ2 ADD2 LDA
+		EQU ?&next
+		#00
+		JMP2r
+	&next
+		.tmp LDZ INC .tmp STZ
+		.pcur LDZ2 INC2 #007f AND2 .pcur STZ2
+		!&loop
+
+( the suffix verdict: the captured bytes start with the staged suffix )
+@suffix-ok ( -- flag )
+	.scur LDZ .slen LDZ LTH ?&no
+	#00 .tmp STZ
+	&loop
+		.tmp LDZ .slen LDZ LTH ?&step
+		#01
+		JMP2r
+	&step
+		;suffix .tmp LDZ ADD2 LDA
+		;s-buf .tmp LDZ ADD2 LDA
+		EQU ?&next
+		#00
+		JMP2r
+	&next
+		.tmp LDZ INC .tmp STZ
+		!&loop
+	&no
+		#00
+		JMP2r
+
+( --- the constants -------------------------------------------------------- )
+
+@anchor-name "scratch/verify/anchor 00
+@prefix-name "scratch/verify/prefix 00
+@suffix-name "scratch/verify/suffix 00
+@str-verified "verified 00
+@str-short "short-anchor 00
+@str-no-match "no-match 00
+@str-ambiguous "ambiguous 00
+
+@meta 00
+	"Verify 0a "Toolbin-anchor-gate 0a 00
+
+~toolbin/emit.tal
+~toolbin/memcmp.tal

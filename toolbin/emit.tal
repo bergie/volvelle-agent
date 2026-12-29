@@ -1,0 +1,25 @@
+( emit.tal — the shared console and string primitives: a zero-terminated
+  string's byte length, and the console writer. ROM mechanics only;
+  every sandbox boundary lives in the runner's device layer. )
+
+( the byte length of a zero-terminated buffer )
+@strlen ( buf* -- len* )
+	#0000 .pcur STZ2
+	&walk
+		.pcur LDZ2 ADD2 LDA #00 EQU ?&done
+		.pcur LDZ2 INC2 .pcur STZ2
+		!&walk
+	&done
+	.pcur LDZ2
+	JMP2r
+
+( print a zero-terminated string to the console )
+@emit ( ptr* -- )
+	&loop
+		LDAk ?&more
+		POP2
+		JMP2r
+	&more
+		LDAk .Console/write DEO
+		INC2
+		!&loop
