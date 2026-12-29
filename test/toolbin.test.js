@@ -14,7 +14,7 @@
 
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,6 +30,8 @@ let checkRom
 let probeRom
 /** @type {Uint8Array} */
 let purgeRom
+/** @type {Uint8Array} */
+let verifyRom
 
 before(async () => {
 	/** @param {string} name @returns {Promise<Uint8Array>} */
@@ -42,10 +44,12 @@ before(async () => {
 	checkRom = await build('check')
 	probeRom = await build('probe-copy')
 	purgeRom = await build('purge')
+	verifyRom = await build('verify')
 	// the committed artifacts never drift from the sources
 	assert.deepEqual(Buffer.from(checkRom), readFileSync(join(root, 'toolbin', 'check.rom')))
 	assert.deepEqual(Buffer.from(probeRom), readFileSync(join(root, 'toolbin', 'probe-copy.rom')))
 	assert.deepEqual(Buffer.from(purgeRom), readFileSync(join(root, 'toolbin', 'purge.rom')))
+	assert.deepEqual(Buffer.from(verifyRom), readFileSync(join(root, 'toolbin', 'verify.rom')))
 })
 
 const runner = createVmRunner({ fs: new NodeFs(tmpdir()) })
@@ -214,6 +218,67 @@ test('File stat writes exactly the pending length of detail chars (the reference
 	empty[2] = 0x00
 	assert.equal(missing.run({ rom: empty, dir: '.', args: [] }).output, text([0x00]))
 	rmSync(dir, { recursive: true, force: true })
+})
+
+test('verify.rom gates the §5 anchor match — every verdict path', () => {
+	/**
+	 * Stage a sandbox and run the gate over notes/doc.md.
+	 *
+	 * @param {Record<string, string>} files sandbox files, root-relative
+	 * @returns {{ output: string, exit?: number }}
+	 */
+	const gate = (files) => {
+		const dir = mkdtempSync(join(tmpdir(), 'toolbin-verify-'))
+		for (const [name, content] of Object.entries(files)) {
+			const path = join(dir, name)
+			mkdirSync(dirname(path), { recursive: true })
+			writeFileSync(path, content)
+		}
+		const r = createVmRunner({ fs: new NodeFs(dir), cycles: 5_000_000 })
+		const res = r.run({ rom: verifyRom, dir: '.', args: ['notes/doc.md'] })
+		rmSync(dir, { recursive: true, force: true })
+		return res
+	}
+	/**
+	 * Assert one gate verdict.
+	 *
+	 * @param {Record<string, string>} files
+	 * @param {string} verdict the expected echo
+	 * @param {number} state the expected System/state (0 verified, 1 rejected)
+	 */
+	const expect = (files, verdict, state) => {
+		const res = gate(files)
+		assert.equal(res.output.trim(), verdict)
+		assert.equal(res.exit ?? 0, state)
+		assert.equal(res.ok, state === 0)
+	}
+	// §11.6: the anchor pre-normalized; the target streams through the
+	// matcher — zero matches rejects, one verifies, several resolve through
+	// the staged context or reject
+	expect({ 'scratch/verify/anchor': 'abcdefghij', 'notes/doc.md': 'the quick brown fox\n' }, 'no-match', 1)
+	expect({ 'scratch/verify/anchor': 'abcdefghij', 'notes/doc.md': 'xx abcdefghij yy\n' }, 'verified', 0)
+	expect({ 'scratch/verify/anchor': 'short', 'notes/doc.md': 'xx short yy\n' }, 'short-anchor', 1)
+	// §11.8: the flyleaf form — an omitted anchor verifies trivially
+	expect({ 'notes/doc.md': 'anything\n' }, 'verified', 0)
+	// a missing target streams zero bytes — no match, fail closed
+	expect({ 'scratch/verify/anchor': 'abcdefghij' }, 'no-match', 1)
+	expect({ 'scratch/verify/anchor': 'abcdefghij', 'notes/doc.md': 'abcdefghij 00 abcdefghij\n' }, 'ambiguous', 1)
+	// exactly one candidate fitting the staged context verifies
+	expect({
+		'scratch/verify/anchor': 'abcdefghij',
+		'scratch/verify/prefix': 'PREFIX-',
+		'notes/doc.md': 'PREFIX-abcdefghij mid without any anchor at all\n',
+	}, 'verified', 0)
+	expect({
+		'scratch/verify/anchor': 'abcdefghij',
+		'scratch/verify/prefix': 'P-',
+		'notes/doc.md': 'P-abcdefghij then P-abcdefghij later\n',
+	}, 'ambiguous', 1)
+	expect({
+		'scratch/verify/anchor': 'abcdefghij',
+		'scratch/verify/suffix': '-SUFFIX',
+		'notes/doc.md': 'first abcdefghij plain second abcdefghij-SUFFIX\n',
+	}, 'verified', 0)
 })
 
 test('the runner enforces the hard caps', () => {

@@ -2,11 +2,12 @@
   string's byte length, and the console writer. ROM mechanics only;
   every sandbox boundary lives in the runner's device layer. )
 
-( the byte length of a zero-terminated buffer )
-@strlen ( buf* -- len* )
+( the byte length of a zero-terminated buffer: the buffer rides through
+  and the length lands on top — the callers resolve the pair with SWP POP )
+@strlen ( buf* -- buf* len* )
 	#0000 .pcur STZ2
 	&walk
-		.pcur LDZ2 ADD2 LDA #00 EQU ?&done
+		DUP2 .pcur LDZ2 ADD2 LDA #00 EQU ?&done
 		.pcur LDZ2 INC2 .pcur STZ2
 		!&walk
 	&done

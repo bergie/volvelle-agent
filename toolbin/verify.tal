@@ -136,7 +136,7 @@
 	;prefix-name ;prefix #0080 ;prefix-on ;load-file JSR2
 	;suffix-name ;suffix #0080 ;suffix-on ;load-file JSR2
 	( the anchor's length: the normalized form's byte count )
-	;anchor ;strlen JSR2 SWP POP .alen STZ
+	;anchor ;strlen JSR2 NIP2 .alen STZ
 		JMP2r
 
 ( read one file into a zero-terminated buffer; sets the byte at the )
@@ -233,7 +233,7 @@
 	( the capture skips the match's own last byte )
 	#01 .skip1 STZ
 	#00 .scur STZ
-	;suffix ;strlen JSR2 SWP POP .slen STZ
+	;suffix ;strlen JSR2 NIP2 .slen STZ
 	#01 .pl-on STZ
 		JMP2r
 	&now
@@ -260,7 +260,7 @@
 ( appended byte, and the match's first alen-1 own bytes ride the ring's )
 ( tail, so the window ends alen-1 slots back )
 @prefix-ok ( -- flag )
-	;prefix ;strlen JSR2 SWP POP .plen STZ
+	;prefix ;strlen JSR2 NIP2 .plen STZ
 	( the window's first slot: (cursor + 128 - (alen - 1) - plen) & 127 )
 	.ctx-cursor LDZ #00 SWP
 	#0080 ADD2
@@ -274,7 +274,7 @@
 		#01
 		JMP2r
 	&step
-		;prefix .tmp LDZ ADD2 LDA
+		;prefix .tmp LDZ #00 SWP ADD2 LDA
 		;ctx-ring .pcur LDZ2 ADD2 LDA
 		EQU ?&next
 		#00
@@ -293,8 +293,8 @@
 		#01
 		JMP2r
 	&step
-		;suffix .tmp LDZ ADD2 LDA
-		;s-buf .tmp LDZ ADD2 LDA
+		;suffix .tmp LDZ #00 SWP ADD2 LDA
+		;s-buf .tmp LDZ #00 SWP ADD2 LDA
 		EQU ?&next
 		#00
 		JMP2r
