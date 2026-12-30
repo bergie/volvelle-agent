@@ -18,8 +18,8 @@
 // Usage:
 //   node bin/agent-graph.js [--root <agent root>] [--reader-root <dir>]
 //       [--notify-root <dir>] [--state-dir <dir>] [--map <json>]
-//       [--map-file <path>] [--engine <id>] [--trigger <t>]
-//       [--interval-ms <ms>] [--ledger <path>]
+//       [--map-file <path>] [--engine <id>] [--hosted <true|false>]
+//       [--trigger <t>] [--interval-ms <ms>] [--ledger <path>]
 
 // @ts-check
 
@@ -41,6 +41,7 @@ import { createPiEngine } from '../lib/engines/pi.js'
 import { createStubEngine } from '../lib/engines/stub.js'
 import { NodeFs } from '../lib/node-fs.js'
 import { loadPrompts } from '../lib/prompts.js'
+import { createRecipientResolver } from '../lib/recipients.js'
 import { loadSchemas } from '../lib/schemas.js'
 import { readRows } from '../lib/ledger.js'
 import { createState } from '../lib/state.js'
@@ -57,6 +58,13 @@ const { values } = parseArgs({
 		map: { type: 'string' },
 		'map-file': { type: 'string' },
 		engine: { type: 'string', default: 'stub' },
+		// §7.5 engine placement: the pi CLI is an egress sink by default
+		// (its provider may be hosted); a host running a local model
+		// records the narrower surface with --hosted=false, which unlocks
+		// the private-tree profiles (R-own, A-ask, T-today) for that engine
+		// string-typed: parseArgs booleans reject `--hosted=false` — the
+		// documented form
+		hosted: { type: 'string', default: 'true' },
 		trigger: { type: 'string', default: 'device' },
 		'interval-ms': { type: 'string', default: '2000' },
 		ledger: { type: 'string' },
@@ -79,7 +87,7 @@ const state = createState(stateFs)
 const assets = new URL('../', import.meta.url).pathname
 const prompts = loadPrompts(join(assets, 'prompts'))
 const schemas = loadSchemas(join(assets, 'schemas'))
-const engine = values.engine === 'pi' ? createPiEngine() : createStubEngine()
+const engine = values.engine === 'pi' ? createPiEngine({ hosted: values.hosted }) : createStubEngine()
 /** @type {Record<string, string>} */
 const map = values['map-file']
 	? JSON.parse(readFileSync(resolve(values['map-file']), 'utf8'))
@@ -87,6 +95,11 @@ const map = values['map-file']
 		? JSON.parse(values.map)
 		: {}
 const collector = makeCollector({ fs, map })
+// The recipient resolver (§7.3, §8.2): reply drafts pre-address through
+// the contacts/ routes keyed on the authenticated transport identity —
+// never from the job's own fields. Interim: the single-root map carries
+// contacts like every other tree.
+const resolveRecipient = createRecipientResolver({ fs, map })
 // the check-before-place gate (§6): check.rom runs inside the VM runner
 // over the agent working root; the tool ROM is the module's asset
 const checker = createChecker({ fs, rom: new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url))) })
@@ -138,8 +151,9 @@ loader.registerComponent('volvelle-agent', 'Execute', {
 				prompts,
 				place: placer.place,
 				check: checker.check,
-			roms,
+				roms,
 				identity: 'local',
+				resolveRecipient,
 			},
 		}),
 })
