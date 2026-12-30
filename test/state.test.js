@@ -65,3 +65,13 @@ test('the whole store is one plain-text JSON file', () => {
 	assert.deepEqual(parsed.seen, { '0a1b2c3d': true })
 	assert.deepEqual(parsed.watermarks, {})
 })
+
+test('the ask rate window refills after the rolling hour (§7.1, PR3)', () => {
+	const state = createState(new MemoryFs())
+	for (let i = 0; i < 10; i++) {
+		assert.equal(state.askAllowed('mesh-node', 1_000_000 + i), true, `token ${i + 1} within the cap`)
+	}
+	assert.equal(state.askAllowed('mesh-node', 1_050_000), false, 'the exhausted window refuses')
+	assert.equal(state.askAllowed('other-node', 1_050_000), true, 'another origin is untouched')
+	assert.equal(state.askAllowed('mesh-node', 1_000_000 + 3_600_000), true, 'the window rolls')
+})

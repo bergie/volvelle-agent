@@ -228,3 +228,19 @@ test('the exposure rule flags exposed runs (§3 PR4)', async () => {
 	const row = await executeRun(h, spoolJob(bytes_, { value: { headers: { schema: 'agent/review' }, body: { scope: 'feed' } } }))
 	assert.equal(row.exposed, 1)
 })
+
+test('per-origin ask rate limits tombstone the flooded origin (§7.1, PR3)', async () => {
+	const h = harness({ map: {} })
+	const askBytes = encoder.encode('schema: agent/ask\n\nwork: urn:ietf:rfc:4838\nquestion: How?\n--end--\n')
+	const askJob = (extra = {}) => spoolJob(askBytes, { owner: true, trigger: 'device', value: { headers: { schema: 'agent/ask' }, body: { work: 'urn:ietf:rfc:4838', question: 'How?' } }, ...extra })
+	for (let i = 0; i < 10; i++) {
+		const row = await executeRun(h, askJob())
+		assert.notEqual(row.status, 'rate-limited', `ask ${i + 1} within the window`)
+	}
+	const flooded = await executeRun(h, askJob())
+	assert.equal(flooded.status, 'rate-limited')
+	assert.match(flooded.reason, /ask rate/)
+	// a different origin still runs — the flood never starves it
+	const other = await executeRun(h, askJob({ origin: 'boat-pi' }))
+	assert.notEqual(other.status, 'rate-limited')
+})
