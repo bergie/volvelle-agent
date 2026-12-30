@@ -24,7 +24,7 @@ This document introduces these terms. They have no meaning outside it.
 * **mute**: free of writes, spool routes, and telemetry. The today ROM is mute.
 * **retrospection**: a content comparison between a past edition and later materialized truth. Retrospection uses no behavior data.
 * **theme**: the user's yearly theme, in the Cortex-podcast sense. A theme states a direction for the year and its areas of focus. It is a lighthouse, not a target list. The user authors it at `notes/<year> yearly theme.md` (vault convention, lowercase).
-* **project**: work the user declares current. The user authors the list at `notes/projects.md`.
+* **project**: work the user declares current. The user authors the list at `notes/Start.md` under "Current projects" (vault convention: max 3); the declared project notes themselves are read-only deep-seek sources.
 * **thread**: an interest the collect step infers from recent content. A thread binds the edition only. It never persists as state.
 * **promotion**: the user's act of writing an inferred thread into a declared goal note. Promotion is always the user's act.
 * **posture mode**: the motion state from `sys/context/posture` (underway, anchored, ashore, or absent). The mode weights the edition horizons.
@@ -184,9 +184,10 @@ The harness selects this asset mechanically by `schema: agent/today` (AD16). Its
 ## 8. Conformance additions (§10)
 
 * **Determinism:** identical template and include pairs rebuild byte-identical ROMs. A fixture pair asserts this.
-* **Grammar:** edition record accept and reject fixtures. Over-cap series, unanchored numerics, control characters, and fact lines without view citations reject. A window count without a ledger fact rejects. Absent sources degrade to honest absence.
+* **Grammar:** edition record accept and reject fixtures. Over-cap series, unanchored numerics, control characters, and fact lines without view citations reject. A window count without a ledger fact rejects. A tide record with fewer than two events or an out-of-range height rejects. Absent sources degrade to honest absence.
 * **Self-containment:** the today ROM performs no File-device reads beyond `.theme`, and no writes of any kind. Plumb targets are baked literals.
-* **Joins:** pinned arithmetic vectors for distance and time delta. Absent context renders the static form. The stale badge dominates past the edition day.
+* **Joins:** pinned arithmetic vectors for distance and time delta. Absent context renders the static form. The stale badge dominates past the edition day. Satellite-pass visibility renders topocentric altitude from the observer-centered ENU transform; a geocentric-direction implementation is a conformance failure.
+* **The draft:** the fallback draft lands only in `notes/briefings/`, writes no absence prose for skipped sections, zero-fills only from mounted views, and every in-text link target resolves within the run's grounded views, with marginalia pointing at the annotated document — never the record file. The last-mention scan is deterministic over its bounded lookback, and the deeper seek surfaces no more than two ideas per major point.
 * **Muteness:** the ROM has no telemetry channel. The suite asserts this structurally: no spool, no File writes, no notify.
 * **Learning boundaries:** hostile fixture corpora produce no fact lines beyond view-cited facts. More than one proposal per period fails. No behavioral state enters any tree.
 * **Goal boundaries:** goal notes stay read-only to the agent. Inferred threads bind the edition only. Hostile journal content produces no writes and no fetches. A missing goal note renders honest absence. Task selection reads the projection only; a hostile task line never causes a write or a fetch.
