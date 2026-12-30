@@ -1,0 +1,127 @@
+( edition.tal — the today data-include grammar, SPEC.md §7.4 tool 8:
+  the header trio of date, optional as_of, and mode, one [section]
+  marker per record, strict `key: value` field lines, no blank lines, no
+  control bytes, the 16 KiB cap. The include is harness-composed from
+  schema-validated records; the ROM gate is the independent second
+  authority — the same check-before-place discipline as every other
+  placement. )
+
+( the include scan: from-to, 1 when every byte is printable or the
+  newline — no other control byte, no DEL. )
+@ed-controls ( from* to* -- flag )
+	.end STZ2
+	.ptr STZ2
+	&loop
+		.ptr LDZ2 .end LDZ2 EQU2 ?&ok
+		.ptr LDZ2 LDA
+		DUP #0a EQU ?&nl
+		DUP #20 LTH ?&bad
+		DUP #7f EQU ?&bad
+		POP
+		.ptr LDZ2 INC2 .ptr STZ2
+		!&loop
+	&nl POP
+		.ptr LDZ2 INC2 .ptr STZ2
+		!&loop
+	&ok
+		#01
+		JMP2r
+	&bad
+		POP
+		#00
+		JMP2r
+
+( the header region: the lines before the first `[section]` marker carry
+  only date/as_of/mode lines — date and mode required, no duplicates. )
+@ed-header ( from* to* -- flag )
+	.end STZ2
+	.ptr STZ2
+	#00 .ed-flags STZ
+	&outer
+		.ptr LDZ2 .line-start STZ2
+		&inner
+			.ptr LDZ2 .end LDZ2 EQU2 ?&line-done
+			.ptr LDZ2 LDA #0a EQU ?&line-done
+			.ptr LDZ2 INC2 .ptr STZ2
+			!&inner
+		&line-done
+		.ptr LDZ2 .line-end STZ2
+		( the EOF phantom after a trailing newline: the header ends — a
+		  blank line mid-file is a refusal. )
+		.ptr LDZ2 .end LDZ2 EQU2 ?&finish
+		( the first marker ends the header region )
+		.line-start LDZ2 LDA #5b EQU ?&finish
+		.line-start LDZ2 .line-end LDZ2 ;ed-header-line JSR2
+		#00 EQU ?&bad
+		.ptr LDZ2 INC2 .ptr STZ2
+		!&outer
+	&finish
+		.ed-flags LDZ #05 AND #05 EQU ?&ok
+	&bad
+		#00
+		JMP2r
+	&ok
+		#01
+		JMP2r
+
+( the line walk: every line of the include is either a `[section]`
+  marker or a strict field line — no blanks, no continuations. )
+@ed-lines ( from* to* -- flag )
+	.end STZ2
+	.ptr STZ2
+	&outer
+		.ptr LDZ2 .line-start STZ2
+		&inner
+			.ptr LDZ2 .end LDZ2 EQU2 ?&line-done
+			.ptr LDZ2 LDA #0a EQU ?&line-done
+			.ptr LDZ2 INC2 .ptr STZ2
+			!&inner
+		&line-done
+		.ptr LDZ2 .line-end STZ2
+		( the EOF phantom after a trailing newline passes — a blank line
+		  mid-file is a refusal. )
+		.line-start LDZ2 .line-end LDZ2 EQU2 ?&maybe-end
+		.line-start LDZ2 .line-end LDZ2 ;ed-line JSR2
+		#00 EQU ?&bad
+		.ptr LDZ2 INC2 .ptr STZ2
+		.ptr LDZ2 .end LDZ2 LTH2 ?&outer
+		!&at-end
+	&maybe-end
+		.ptr LDZ2 .end LDZ2 NEQ2 ?&bad
+	&at-end
+		#01
+		JMP2r
+	&bad
+		#00
+		JMP2r
+
+( the edition check: the 16 KiB cap, the control scan, the header
+  semantics, the line grammar. The line-level validators live in
+  edition-line.tal. )
+~toolbin/edition-line.tal
+
+@check-edition ( buf* len* -- reason* )
+	.len STZ2
+	.ptr STZ2
+	.len LDZ2 #4000 GTH2 ?&size
+	.ptr LDZ2 .len LDZ2 ADD2 .end STZ2
+	;buf .end LDZ2 ;ed-controls JSR2
+	#00 EQU ?&ctrl
+	;buf .end LDZ2 ;ed-header JSR2
+	#00 EQU ?&header
+	;buf .end LDZ2 ;ed-lines JSR2
+	#00 EQU ?&field
+		#0000
+		JMP2r
+	&size
+		;reason-size
+		JMP2r
+	&ctrl
+		;reason-ctrl
+		JMP2r
+	&header
+		;reason-header
+		JMP2r
+	&field
+		;reason-field
+		JMP2r

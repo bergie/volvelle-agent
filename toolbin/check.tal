@@ -43,6 +43,11 @@
 @blanks $1 ( check-msg: the blank-line count )
 @arg-i $1 ( -- addr : the argument index under assembly )
 @arg-cur $2 ( -- addr : the current buffer write cursor )
+@ed-ls $2 ( edition: the current line's start )
+@ed-le $2 ( edition: the current line's end )
+@ed-ptr2 $2 ( edition: digits-ok's own scan cursor )
+@ed-n $1 ( edition: digits-ok's own count and the marker name's length )
+@ed-flags $1 ( edition: the header keys seen — date 1, as_of 2, mode 4 )
 
 
 |6000
@@ -91,6 +96,7 @@
 	DUP #6d EQU ?&msg
 	DUP #72 EQU ?&rec
 	DUP #64 EQU ?&md
+	DUP #65 EQU ?&edition
 	POP ( neither letter: drop the mode byte )
 	( no mode letter: the honest refusal )
 	;reason-mode .reason STZ2
@@ -105,6 +111,10 @@
 		!&finish
 	&md POP
 		;buf .len LDZ2 ;check-md JSR2
+		.reason STZ2
+		!&finish
+	&edition POP
+		;buf .len LDZ2 ;check-edition JSR2
 		.reason STZ2
 	&finish
 	;write-verdict JSR2
@@ -144,6 +154,7 @@
 ~toolbin/text.tal
 ~toolbin/validate.tal
 ~toolbin/md.tal
+~toolbin/edition.tal
 
 ( --- the constants -------------------------------------------------------- )
 
@@ -169,6 +180,13 @@
 @str-dataviewjs "dataviewjs 00
 @str-tasks "tasks 00
 @str-js "js 00
+@str-inc-date "date: 00
+@str-inc-asof "as_of: 00
+@str-inc-mode "mode: 00
+@str-mode-underway "underway 00
+@str-mode-anchored "anchored 00
+@str-mode-ashore "ashore 00
+@str-mode-default "default 00
 
 @reason-mode "no-mode-letter 00
 @reason-size "too-large 00
@@ -179,6 +197,8 @@
 @reason-front "missing-frontmatter 00
 @reason-keys "missing-frontmatter-key 00
 @reason-body "malformed-body 00
+@reason-ctrl "control-byte 00
+@reason-header "malformed-include-header 00
 
 @meta 00
 	"Check 0a "Toolbin-grammar-checker 0a 00

@@ -1,0 +1,145 @@
+( edition-line.tal — the today include's line-level validators: one
+  header line, one digit run, one body line. Included by edition.tal. )
+
+@ed-header-line ( ls* le* -- flag )
+	.ed-le STZ2
+	.ed-ls STZ2
+	.ed-ls LDZ2 ;str-inc-date #05 ;memcmp JSR2 ?&date
+	.ed-ls LDZ2 ;str-inc-asof #06 ;memcmp JSR2 ?&asof
+	.ed-ls LDZ2 ;str-inc-mode #05 ;memcmp JSR2 ?&mode
+	#00
+	JMP2r
+&date
+	.ed-flags LDZ #01 AND ?&bad
+	.ed-le LDZ2 .ed-ls LDZ2 SUB2 #0010 NEQ2 ?&bad
+	.ed-ls LDZ2 #0006 ADD2 #04 ;digits-ok JSR2 #00 EQU ?&bad
+	.ed-ls LDZ2 #000a ADD2 LDA #2d NEQ ?&bad
+	.ed-ls LDZ2 #000b ADD2 #02 ;digits-ok JSR2 #00 EQU ?&bad
+	.ed-ls LDZ2 #000d ADD2 LDA #2d NEQ ?&bad
+	.ed-ls LDZ2 #000e ADD2 #02 ;digits-ok JSR2 #00 EQU ?&bad
+	.ed-flags LDZ #01 ORA .ed-flags STZ
+	#01
+	JMP2r
+&asof
+	.ed-flags LDZ #02 AND ?&bad
+	.ed-le LDZ2 .ed-ls LDZ2 SUB2 #000c NEQ2 ?&bad
+	.ed-ls LDZ2 #0007 ADD2 #02 ;digits-ok JSR2 #00 EQU ?&bad
+	.ed-ls LDZ2 #0009 ADD2 LDA #3a NEQ ?&bad
+	.ed-ls LDZ2 #000a ADD2 #02 ;digits-ok JSR2 #00 EQU ?&bad
+	.ed-flags LDZ #02 ORA .ed-flags STZ
+	#01
+	JMP2r
+&mode
+	.ed-flags LDZ #04 AND ?&bad
+	.ed-le LDZ2 .ed-ls LDZ2 SUB2
+		DUP2 #000e EQU2 ?&m-8
+		DUP2 #000c EQU2 ?&m-6
+		DUP2 #000d EQU2 ?&m-7
+		POP2
+		#00
+		JMP2r
+	&m-8
+		.ed-ls LDZ2 #0006 ADD2 ;str-mode-underway #08 ;memcmp JSR2 ?&mode-set
+		.ed-ls LDZ2 #0006 ADD2 ;str-mode-anchored #08 ;memcmp JSR2 ?&mode-set
+		POP2
+		#00
+		JMP2r
+	&m-6
+		.ed-ls LDZ2 #0006 ADD2 ;str-mode-ashore #06 ;memcmp JSR2 ?&mode-set
+		POP2
+		#00
+		JMP2r
+	&m-7
+		.ed-ls LDZ2 #0006 ADD2 ;str-mode-default #07 ;memcmp JSR2 ?&mode-set
+		POP2
+		#00
+		JMP2r
+&mode-set
+		POP2
+		.ed-flags LDZ #04 ORA .ed-flags STZ
+		#01
+		JMP2r
+&bad
+	#00
+	JMP2r
+
+( digits: every byte of the run an ASCII digit, 1 when so. )
+@digits-ok ( ptr* n -- flag )
+	.ed-n STZ
+	.ed-ptr2 STZ2
+	&loop
+		.ed-n LDZ #00 EQU ?&ok
+		.ed-ptr2 LDZ2 LDA
+		DUP #30 LTH ?&bad
+		DUP #39 GTH ?&bad
+		POP
+		.ed-ptr2 LDZ2 INC2 .ed-ptr2 STZ2
+		.ed-n LDZ #01 SUB .ed-n STZ
+		!&loop
+	&ok
+		#01
+		JMP2r
+	&bad
+		POP
+		#00
+		JMP2r
+
+( one include line: `[name]` with a 1-12 byte lowercase name and the
+  bracket ending the line, or `key: value` with a clean key. )
+
+@ed-line ( ls* le* -- flag )
+	.ed-le STZ2
+	.ed-ls STZ2
+	.ed-ls LDZ2 LDA #5b EQU ?&marker
+	.ed-ls LDZ2 LDA
+		DUP #20 EQU ?&bad-pop
+		DUP #09 EQU ?&bad-pop
+		POP
+	.ed-ls LDZ2 .ed-ptr2 STZ2
+	&key
+		.ed-ptr2 LDZ2 .ed-le LDZ2 EQU2 ?&bad
+		.ed-ptr2 LDZ2 LDA
+		DUP #3a EQU ?&colon
+		DUP #20 EQU ?&bad-pop2
+		DUP #09 EQU ?&bad-pop2
+		POP
+		.ed-ptr2 LDZ2 INC2 .ed-ptr2 STZ2
+		!&key
+	&colon
+		POP
+		.ed-ptr2 LDZ2 INC2 .ed-le LDZ2 GTH2 ?&bad
+		.ed-ptr2 LDZ2 INC2 LDA #20 NEQ ?&bad
+		.ed-ptr2 LDZ2 #0002 ADD2 .ed-le LDZ2 GTH2 ?&bad
+		#01
+		JMP2r
+&marker
+	.ed-ls LDZ2 INC2 .ed-ptr2 STZ2
+	#00 .ed-n STZ
+	&name
+		.ed-ptr2 LDZ2 .ed-le LDZ2 EQU2 ?&bad
+		.ed-ptr2 LDZ2 LDA
+		DUP #5d EQU ?&close
+		DUP #61 LTH ?&bad-pop
+		DUP #7a GTH ?&bad-pop
+		POP
+		.ed-n LDZ INC .ed-n STZ
+		.ed-ptr2 LDZ2 INC2 .ed-ptr2 STZ2
+		!&name
+	&close
+		POP
+		.ed-ptr2 LDZ2 INC2 .ed-le LDZ2 NEQ2 ?&bad
+		.ed-n LDZ #00 EQU ?&bad
+		.ed-n LDZ #0c GTH ?&bad
+		#01
+		JMP2r
+&bad-pop
+		POP
+		#00
+		JMP2r
+&bad-pop2
+		POP
+		#00
+		JMP2r
+&bad
+	#00
+	JMP2r
