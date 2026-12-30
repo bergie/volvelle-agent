@@ -182,3 +182,54 @@ function stubToolbelt() {
 		outboundStage: async () => ({ ok: true, output: {} }),
 	}
 }
+
+test('the read-back fences use per-run random delimiters (§7.5)', async () => {
+	/** A capturing fake pi: records each turn's prompt, emits the canned
+	 * stdout per turn.
+	 *
+	 * @param {string[]} script
+	 * @param {string[][]} sink prompt capture
+	 */
+	const capturingSpawn = (script, sink) =>
+		/** @type {any} */ ((_command, args) => {
+			sink.push(args.map(String))
+			const stdout = sink.length <= script.length ? script[sink.length - 1] : ''
+			const lines = [
+				JSON.stringify({ type: 'session', version: 3 }),
+				JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: stdout }] } }),
+			].join('\n')
+			return {
+				stdout: { on(_event, handler) { handler(Buffer.from(lines)) } },
+				on(event, handler) {
+					if (event === 'close') handler(0)
+				},
+			}
+		})
+	const toolbelt = {
+		read: async () => ({ ok: true, output: { chunk: 'Custody transfer matters here', doc_hash: '0a1b' } }),
+	}
+	/** @returns {string} the first fence id in a prompt */
+	const fenceId = (args) => {
+		const prompt = args[args.length - 1]
+		const match = /fence ([0-9a-f]+)/.exec(prompt)
+		return match === null ? '' : match[1]
+	}
+	// run one: a proposal, then a stop turn
+	const sinkA = []
+	const engineA = createPiEngine({ spawn: capturingSpawn(['{"verb":"read","fields":{"path":"notes/rfc.md","byte_offset":0,"max_bytes":64}}', ''], sinkA), version: 'test' })
+	await engineA.execute({ ...workOrder }, toolbelt)
+	assert.ok(sinkA.length >= 2, 'the loop turned twice')
+	const transcriptA = sinkA[1].join(' ')
+	assert.match(transcriptA, /--- tool result \(fence [0-9a-f]+\) ---/)
+	assert.match(transcriptA, /--- end fence [0-9a-f]+ ---/)
+	assert.match(transcriptA, /--- agent-authored actions \(fence [0-9a-f]+\) ---/)
+	const idA = fenceId(sinkA[1])
+	assert.ok(new Set(transcriptA.match(/fence [0-9a-f]+/g) ?? []).size === 1, 'one run carries exactly one delimiter')
+	// run two: a fresh delimiter — stored text carrying run one's closing
+	// marker cannot break run two's fence
+	const sinkB = []
+	const engineB = createPiEngine({ spawn: capturingSpawn(['{"verb":"read","fields":{"path":"notes/rfc.md","byte_offset":0,"max_bytes":64}}', ''], sinkB), version: 'test' })
+	await engineB.execute({ ...workOrder }, toolbelt)
+	const idB = fenceId(sinkB[1])
+	assert.notEqual(idA, idB, 'each run draws its own delimiter')
+})
