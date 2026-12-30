@@ -6,12 +6,11 @@ This repository holds the Volvelle background agent. The agent is host-side comp
 
 The agent turns spool jobs into reviewable artifacts. A job is one plain-text message in the agent spool route. One job starts one run. A run collects material, composes records and drafts, and writes them through tools. Every tool executes in the platform VM as a ROM. The harness composes and stages. It never touches a bundle tree directly.
 
-The agent serves four families. Each family has its own doctrine and output surface:
+The agent serves three families. Each family has its own doctrine and output surface:
 
 - `agent/review` performs batch synthesis over accumulated material. It writes margin records, synthesis drafts, and fetch requests.
 - `agent/ask` answers one bounded question about one work. It writes margin records and one reply draft that waits for your approval.
-- `agent/briefing` digests the preceding window once per day. It writes one draft.
-- `agent/today` produces one edition (the machine-composed dataset for one day) before you wake. The integration graph compiles the edition into the ephemeral today ROM and installs it. The run also stages one Markdown fallback draft. See `SPEC.md` §7.4 for the contract and `proposals/today-app.md` for the design record.
+- `agent/today` produces one edition (the machine-composed dataset for one day) before you wake. The local scheduler enqueues one `agent/today` job per local day under the deterministic request id `today-<YYYYMMDD>`, so a redelivered job runs once. A run stages the edition's data include into the agent archive (`apps/agent/archive/today/`) and stages one Markdown fallback draft at `notes/briefings/`. The integration graph compiles the include into the ephemeral today ROM and installs it once the reviewed template ships; until then the draft is the edition's readable surface. The former `agent/briefing` family folded into this one (AD22) — a stale `agent/briefing` job tombstones as an unknown family. See `SPEC.md` §7.4 for the contract and `proposals/today-app.md` for the design record.
 
 ## How a run stays safe
 
@@ -46,6 +45,24 @@ You need Node.js 22 or later.
 5. Run the integration graph with `npm run graph`.
 
 The drain cycle reads jobs from `spool/in/agent/` under the working root. Durable state lives under the state directory (default `/var/lib/volvelle/agent/`). This state never syncs. The working-root map is configuration (`--map` or `--map-file`), never discovery.
+
+### Engines
+
+The default `stub` engine makes no tool calls. A run over it ledgers honest zeros — useful for wiring checks, not for output. `--engine pi` drives the pi CLI: one invocation per turn, the prompt asset as the system prompt.
+
+The pi CLI is an egress sink by DEFAULT: its model provider may be hosted, so the harness refuses it for any run over private trees (`R-own`, `A-ask`, `T-today`) and runs the stub instead, disclosed in the ledger's engine column. When the host runs a local model, pass `--hosted=false` to record that narrower surface and unlock the private-tree profiles for the pi engine.
+
+### The working-root map
+
+The map is one JSON object: tree key → host path. The harness reads exactly these keys and no others. A key absent from the map removes its surfaces honestly: reads fail as missing paths, and a today section whose backing view is absent is skipped, never stubbed.
+
+- `notes` — the vault: `notes/`, `notes/journal/` (the today marks window), `notes/drafts/` (the user's writing tree), the goal-ladder notes (`notes/<year> yearly theme.md`, `notes/Start.md`, `notes/Routines.md`), and the today family's write at `notes/briefings/`.
+- `annotations` — user annotation sidecars (`sys/annotations/`).
+- `margin` — agent marginalia (`sys/margin/`).
+- `feed`, `read-later`, `books`, `zim`, `shared` — inbound and library trees (untrusted input).
+- `mail`, `chat`, `contacts` — comms trees; `mail` and `chat` are read-only to the agent (AD5).
+- `cal`, `tasks` — the projections (`cal/<scope>/index.tsv`, `tasks/<scope>/index.tsv`). The today run's agenda and task selection read only these.
+- `context` — the `sys/context/` views: position, posture, weather, tide, sky. The today run's conditions and posture mode come from here.
 
 ## Editing schemas
 
