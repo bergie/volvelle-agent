@@ -34,6 +34,7 @@ import { createPiEngine } from '../lib/engines/pi.js'
 import { createStubEngine } from '../lib/engines/stub.js'
 import { NodeFs } from '../lib/node-fs.js'
 import { loadPrompts } from '../lib/prompts.js'
+import { createRecipientResolver } from '../lib/recipients.js'
 import { appendRollbackRow, rollback } from '../lib/rollback.js'
 import { loadSchemas } from '../lib/schemas.js'
 import { readRows } from '../lib/ledger.js'
@@ -54,7 +55,9 @@ const { values } = parseArgs({
 		// (its provider may be hosted); a host running a local model
 		// records the narrower surface with --hosted=false, which unlocks
 		// the private-tree profiles (R-own, A-ask, T-today) for that engine
-		hosted: { type: 'boolean', default: true },
+		// string-typed: parseArgs booleans reject `--hosted=false` — the
+		// documented form
+		hosted: { type: 'string', default: 'true' },
 		ledger: { type: 'string' },
 		rollback: { type: 'string' },
 	},
@@ -81,6 +84,11 @@ const map = values['map-file']
 		? JSON.parse(values.map)
 		: {}
 const collector = makeCollector({ fs, map })
+// The recipient resolver (§7.3, §8.2): reply drafts pre-address through
+// the contacts/ routes keyed on the authenticated transport identity —
+// never from the job's own fields. Interim: the single-root map carries
+// contacts like every other tree.
+const resolveRecipient = createRecipientResolver({ fs, map })
 
 // Interim (slice 3): the local route is the owner's own tooling — the
 // integration graph replaces this hook with RRCP custody, whose
@@ -130,6 +138,7 @@ const runCycle = () =>
 			check: checker.check,
 			roms,
 			identity: 'local',
+			resolveRecipient,
 		},
 	})
 
