@@ -78,7 +78,7 @@ Each record type pairs with one template widget (§3):
 
 The include header carries the date, the as-of time, and the posture mode (§1.2). Caps: the data include targets 8 KiB and caps at 16 KiB. One edition carries at most 4 series. Labels are single-line and control-free (S2). The compile gate refuses a template and include pair above the 60 KiB ROM cap (§3, condition 5 arithmetic).
 
-**Sourcing discipline (normative).** Each factual line cites its view: `sys/context/space` for conditions and route horizon, `sys/context/weather` for conditions series, `sys/context/tide` for the tide curve, `sys/context/sky` for sky events, the calendar index for events, and slots for hazards and space weather. The model selects and words. It never invents a number, an event time, or a sky fact. A fact line with no view line behind it fails validation. Model memory supplies explanatory prose only. It never supplies a fact line.
+**Sourcing discipline (normative).** Each factual line cites its view: `sys/context/space` for conditions and route horizon, `sys/context/weather` for conditions series, `sys/context/tide` for the tide curve, `sys/context/sky` for sky events, the calendar index for events, and slots for hazards and space weather. The model selects and words. It never invents a number, an event time, or a sky fact. A fact line with no view line behind it fails validation. Model memory supplies explanatory prose only. It never supplies a fact line. In the fallback draft, every citation renders as a standard Markdown link: the label is the cited path from the vault root, the target is the percent-encoded path relative to the draft (vault convention: `%20` for spaces, the `.md` extension kept).
 
 ## 3. The today ROM
 
