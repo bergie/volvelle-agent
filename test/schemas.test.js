@@ -9,18 +9,18 @@ const spec = readFileSync(join(root, "SPEC.md"), "utf8");
 
 const specBlocks = [...spec.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]);
 const schemaFiles = readdirSync(join(root, "schemas")).sort((a, b) => {
-  const order = ["common.json", "read.json", "list.json", "search.json", "margin_write.json", "draft_write.json", "fetch_enqueue.json", "outbound_stage.json"];
+  const order = ["common.json", "read.json", "list.json", "search.json", "margin_write.json", "draft_write.json", "fetch_enqueue.json", "outbound_stage.json", "edition_write.json"];
   return order.indexOf(a) - order.indexOf(b);
 });
 
-const expectedNames = ["common.json", "read.json", "list.json", "search.json", "margin_write.json", "draft_write.json", "fetch_enqueue.json", "outbound_stage.json"];
-assert.deepEqual(schemaFiles, expectedNames, "schemas/ contains exactly the eight spec schemas");
+const expectedNames = ["common.json", "read.json", "list.json", "search.json", "margin_write.json", "draft_write.json", "fetch_enqueue.json", "outbound_stage.json", "edition_write.json"];
+assert.deepEqual(schemaFiles, expectedNames, "schemas/ contains exactly the nine spec schemas");
 
 const schemas = schemaFiles.map((f) => JSON.parse(readFileSync(join(root, "schemas", f), "utf8")));
 const common = schemas[0].$defs;
 
 test("SPEC.md json blocks match schemas/ byte for byte", () => {
-  assert.equal(specBlocks.length, 8);
+  assert.equal(specBlocks.length, 9);
   schemaFiles.forEach((f, i) => {
     assert.equal(specBlocks[i], readFileSync(join(root, "schemas", f), "utf8"), `${f} diverges from SPEC.md`);
   });

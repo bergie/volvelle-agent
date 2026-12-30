@@ -1,8 +1,8 @@
 # Proposal: the `agent/today` family
 
-* **Status:** Proposed amendment to `SPEC.md` (degree 128K, unstamped). After acceptance, `SPEC.md` changes in place.
+* **Status:** Accepted. Integrated into `SPEC.md` (§7.1, §3 profile `T-today`, §6 tool 8, §7.4, §7.5, §10, §12 AD8 and AD22 to AD25). This document stays as the design record. 2026-12-31: the former `agent/briefing` family folded into `agent/today` — one daily run, one daily app, the digest as the edition's window section; `SPEC.md` §7.4 restructured accordingly.
 * **Purpose:** This document gives the rules for a daily agent-produced app. Read it before any implementation of the `agent/today` family.
-* **Origin:** Design conversation, June 2026. The agent produces one app per day. The app is an ephemeral, self-contained Uxn ROM. The host delivers it before the user wakes. The host discards it when the day ends. The archive keeps the data.
+* **Origin:** Design conversation, December 2026. The agent produces one app per day. The app is an ephemeral, self-contained Uxn ROM. The host delivers it before the user wakes. The host discards it when the day ends. The archive keeps the data.
 * **Platform dependencies:** This document flags two platform-layer changes. It never amends platform documents from here. The changes are `sys/context/sky` (context.md §4), and the space-weather, satellite, and launch gateway slots (reader.md §3, comms.md §1). Until these exist, each dependent surface shows honest absence.
 
 ## Terms
@@ -52,11 +52,11 @@ The edition serves the user's goals at three horizons. The collect step assemble
 
 1. **Today.** The route horizon from `sys/context/space` (destination, waypoints, DTG, passage phase), the calendar index, and the day's tasks. Task selection is mechanical harness work over `tasks/<scope>/index.tsv` (pim.md §5.2): open tasks whose due date is today or overdue within 7 days (DEFAULT carry-forward window), or whose scheduled date is today, capped at 8 by due date then priority. The projection already carries tasks extracted from notes by the Obsidian Tasks bridge (pim.md §5.3). The run never parses task emoji metadata itself. Where the projection or the bridge is absent, the rung shows honest absence. Underway, getting from A to B is the goal, and this rung leads.
 2. **This season.** Declared projects from `notes/projects.md`, plus open research chains (§7.6 of `SPEC.md`) and open `question` records.
-3. **This year.** The theme from `notes/<year> Yearly Theme.md` (the Obsidian-community convention). The harness resolves `<year>` from the edition date. Absence is honest absence. The theme states a direction. It colors selection; it never adds tasks.
+3. **This year.** The theme from `notes/<year> Yearly Theme.md` (the Obsidian-community convention). The harness resolves `<year>` from the edition date. Absence is honest absence. The theme states a direction. It colors selection. It never adds tasks.
 
 **Declared beats inferred (normative).** Rungs 2 and 3 carry only user-authored declarations. When a declaration file is absent, that rung shows honest absence. The collect step also derives threads from recent content: journal entries, recent user annotations, `sys/context/focus` subjects, recent drafts. Threads are candidate rung-2 material. The model may surface a thread in the edition as a suggestion, labeled as inferred. Promotion to a declared goal is the user's act, in `edit.rom`. The agent never writes a goal note.
 
-**Posture weighting (normative).** The harness reads `sys/context/posture` and bakes the posture mode into the include header. The template orders sections by mode: underway leads with navigation and conditions; anchored leads with conditions and sky; ashore leads with projects and the theme. An absent mode orders sections evenly. The mode is baked (Tier 1). Live position joins stay live (Tier 2).
+**Posture weighting (normative).** The harness reads `sys/context/posture` and bakes the posture mode into the include header. The template orders sections by mode: underway leads with navigation and conditions. Anchored leads with conditions and sky. Ashore leads with projects and the theme. An absent mode orders sections evenly. The mode is baked (Tier 1). Live position joins stay live (Tier 2).
 
 ## 2. The edition verb and the data-include grammar
 
@@ -81,7 +81,7 @@ The include header carries the date, the as-of time, and the posture mode (§1.2
 
 ## 3. The today ROM
 
-This ROM generalizes the briefing ROM (§7.4). The slug is `today` and matches `^[a-z0-9-]{1,10}$`. The metadata follows hig.md §8.1. The launcher icon (0x83) comes from the shared atlas.
+This ROM generalizes the former briefing ROM (§7.4). Its window section carries the briefing digest. The slug is `today` and matches `^[a-z0-9-]{1,10}$`. The metadata follows hig.md §8.1. The launcher icon (0x83) comes from the shared atlas.
 
 ### 3.1 The self-containment contract (AD23)
 
@@ -94,7 +94,7 @@ A compiled today ROM renders only from its baked data include. It reads zero con
 ### 3.2 The two tiers of fact
 
 * **Tier 1 (baked content).** The run composes everything, including the join anchors: event times, venue coordinates, and track points. Tier 1 is archiveable and deterministic.
-* **Tier 2 (ambient joins).** The template re-expresses a baked anchor against the ambient context channel (`sys/context/space` and `sys/context/posture` through `lib/context.tal`; these files are host-materialized with a single writer, context.md §4). A join can re-express a baked anchor. It can never introduce a claim. Examples: "in 1h" from the clock, "5km away" from position and venue coordinates.
+* **Tier 2 (ambient joins).** The template re-expresses a baked anchor against the ambient context channel: `sys/context/space` and `sys/context/posture` through `lib/context.tal`. These files are host-materialized with a single writer (context.md §4). A join can re-express a baked anchor. It can never introduce a claim. Examples: "in 1h" from the clock, "5km away" from position and venue coordinates.
 * A join degrades to the baked static form when the context file or the position is absent. The compile-time snapshot of the same computation, stamped with its as-of time, is an acceptable static form. Joins suspend while the stale badge shows.
 * The join arithmetic is pinned: integer fixed-point numbers, equirectangular distance rounded to kilometers, and deltas in minutes. Every implementation renders the same sentence from the same inputs. This follows the Uxn-safe RRULE date math discipline.
 
@@ -109,6 +109,36 @@ The initial set: day-strip timeline with a now-marker, trend strips, wind rose, 
 ### 3.5 Build and install
 
 The compile is a pure function: `template_version + include_bytes → ROM bytes`. The toolchain is stock (AD15 ladder). Identical inputs rebuild byte-identical ROMs. The conformance suite asserts this. The graph performs compilation and installation. The run never holds a `sys/app/` mount (§7.4 condition 3). The graph installs `sys/app/today/today.rom` with a delete-then-swap: the graph removes day N when day N+1 lands. A day without a successful run has no ROM. This is honest absence (AA4). The draft always exists.
+
+### 3.6 Views, keys, and plumb verbs (sketch)
+
+This sketch folds the former briefing ROM ideas into the today ROM. It is a design record only. The normative behavior specification is written at activation in `SPEC.md` §7.4, per the dormant-ROM rule.
+
+The template renders these sections. The posture mode orders them (§1.2):
+
+- **Agenda.** The day-strip carries the calendar events and the due tasks. Each row plumbs to its source record.
+- **Conditions.** The trend strips carry pressure and wind. The wind rose carries the direction and speed pairs. The route horizon renders when a route is active.
+- **Sky.** The skyline header carries the moon glyph and the twilight times. Event rows render the pass arc when a track exists.
+- **Nudges.** The goal-ordered suggestions (§1.2). Each nudge plumbs to its grounding material where the grammar carries a path.
+- **Window.** The former briefing digest: the preceding window's marginalia by kind and work, staged drafts, pending approvals, open questions, and queue state. Ledger facts and counters feed it. It renders summarize-only with zeros included.
+- **Counts.** The status pills carry the queue, unread, and fetch counters.
+
+The keys follow the one-hand discipline of the HIG:
+
+1. The up and down keys move the section focus.
+2. The left and right keys page within a section when it overflows the 30 × 20 grid.
+3. The select key plumbs the focused row to its baked target.
+4. The softkeys open the section jump list and show the archive date. Back returns to the top.
+5. Each press causes one dirty-region partial refresh. The ROM runs no key loops and no timers.
+
+The plumb verbs use baked literal targets (`launcher.md` §2.8):
+
+- Calendar rows plumb `to: cal` with the event record path.
+- Task rows plumb `to: tasks` with the task path.
+- Draft and margin rows plumb `to: read` or `to: edit` with the document path.
+- Theme and project rows plumb `to: edit` with the goal note path.
+
+Each section renders within the include caps of §2. A section that overflows its cap pages instead of clipping.
 
 ## 4. Sky facts
 
@@ -136,7 +166,7 @@ The loop keeps memory of content and amnesia of behavior.
 
 Three legal channels exist:
 
-1. **User marks.** The collect step reads recent marks (`notes/journal/`, `sys/annotations/`; these trees are P-class and read-only). A journal mark is a line that begins with `today:` in the journal window. Other journal lines are readable context, never marks. The doctrine turns marks into selection and weighting decisions. Each decision binds this run only. Marks stay binding as long as the user leaves them.
+1. **User marks.** The collect step reads recent marks from `notes/journal/` and `sys/annotations/`. These trees are P-class and read-only. A journal mark is a line that begins with `today:` in the journal window. Other journal lines are readable context, never marks. The doctrine turns marks into selection and weighting decisions. Each decision binds this run only. Marks stay binding as long as the user leaves them.
 2. **Retrospection.** The harness compares yesterday's baked claims against today's materialized truth. Examples: claimed wind against the slot record, a cancelled appointment, a peak that cloud hid. Both sides are files. No behavior data appears. The harness computes the comparison into the work order. Lessons from it bind this edition only. The run re-derives them daily and never caches them as state. A source-reliability claim in the edition cites the archived editions it compared.
 3. **The slow loop.** Marks and retrospection can accumulate into a pattern. The run then stages at most one retrospective proposal draft per period (DEFAULT weekly). The proposal names a widget, a grammar record, or a doctrine change, and cites the editions and marks behind it. Adoption is a reviewed repository amendment (INV-3 path). Template, grammar, and doctrine change together, one amendment per widget and record pair. The machine proposes. The human disposes.
 
@@ -144,12 +174,12 @@ The archive is therefore also the library. Past editions ground each future edit
 
 ## 7. The doctrine asset (`prompts/agent-today.md`)
 
-The harness selects this asset mechanically by `schema: agent/today` (AD16). Its duties: compose one edition from grounded views only, and cite a view behind each fact line. Respect the visibility gate. Read the goal ladder first (§1.2), and order nudges by goal proximity: today before season before year. When two candidate lines tie, prefer the line that serves the theme. Label every inferred thread as inferred. Suggest promotion in plain text; never write a goal note. Read the marks and the "yesterday vs. actual" section before selection. Weigh conditions toward sources that retrospection shows reliable. Write at most one `edition_write` and one `draft_write`. Write no annotations, no outbound, and no fetches. Render an empty section as truth.
+The harness selects this asset mechanically by `schema: agent/today` (AD16). Its duties: compose one edition from grounded views only, and cite a view behind each fact line. Respect the visibility gate. Read the goal ladder first (§1.2), and order nudges by goal proximity: today before season before year. When two candidate lines tie, prefer the line that serves the theme. Label every inferred thread as inferred. Suggest promotion in plain text. Never write a goal note. Read the marks and the "yesterday vs. actual" section before selection. Weigh conditions toward sources that retrospection shows reliable. The window section is summarize-only. It renders ledger facts and counters honestly, zeros included. Write at most one `edition_write` and one `draft_write`. Write no annotations, no outbound, and no fetches. Render an empty section as truth.
 
 ## 8. Conformance additions (§10)
 
 * **Determinism:** identical template and include pairs rebuild byte-identical ROMs. A fixture pair asserts this.
-* **Grammar:** edition record accept and reject fixtures. Over-cap series, unanchored numerics, control characters, and fact lines without view citations reject. Absent sources degrade to honest absence.
+* **Grammar:** edition record accept and reject fixtures. Over-cap series, unanchored numerics, control characters, and fact lines without view citations reject. A window count without a ledger fact rejects. Absent sources degrade to honest absence.
 * **Self-containment:** the today ROM performs no File-device reads beyond `.theme`, and no writes of any kind. Plumb targets are baked literals.
 * **Joins:** pinned arithmetic vectors for distance and time delta. Absent context renders the static form. The stale badge dominates past the edition day.
 * **Muteness:** the ROM has no telemetry channel. The suite asserts this structurally: no spool, no File writes, no notify.

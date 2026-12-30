@@ -1,0 +1,53 @@
+{
+  "type": "object", "additionalProperties": false, "required": ["date", "mode"],
+  "properties": {
+    "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "as_of": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+    "mode": { "type": "string", "enum": ["underway", "anchored", "ashore", "default"] },
+    "lines": { "type": "array", "maxItems": 16, "items": { "type": "object", "additionalProperties": false, "required": ["text"], "properties": {
+      "text": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "maxLength": 160 }] },
+      "plumb": { "$ref": "#/$defs/plumb_path" }
+    } } },
+    "events": { "type": "array", "maxItems": 16, "items": { "type": "object", "additionalProperties": false, "required": ["time", "label"], "properties": {
+      "time": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+      "label": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "maxLength": 64 }] },
+      "kind": { "type": "string", "enum": ["agenda", "sky"] },
+      "lat": { "type": "integer", "minimum": -90000000, "maximum": 90000000 },
+      "lon": { "type": "integer", "minimum": -180000000, "maximum": 180000000 },
+      "plumb": { "$ref": "#/$defs/plumb_path" }
+    } } },
+    "series": { "type": "array", "maxItems": 4, "items": { "type": "object", "additionalProperties": false, "required": ["unit", "samples"], "properties": {
+      "unit": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "maxLength": 16 }] },
+      "delta": { "type": "string", "enum": ["up", "down", "flat"] },
+      "samples": { "type": "array", "maxItems": 24, "items": { "type": "integer", "minimum": -99999, "maximum": 99999 } }
+    } } },
+    "rose": { "type": "array", "maxItems": 24, "items": { "type": "object", "additionalProperties": false, "required": ["dir", "speed"], "properties": {
+      "dir": { "type": "integer", "minimum": 0, "maximum": 359 },
+      "speed": { "type": "integer", "minimum": 0, "maximum": 999 }
+    } } },
+    "phase": { "type": "object", "additionalProperties": false, "required": ["degrees", "illum"], "properties": {
+      "degrees": { "type": "integer", "minimum": 0, "maximum": 359 },
+      "illum": { "type": "integer", "minimum": 0, "maximum": 100 }
+    } },
+    "track": { "type": "object", "additionalProperties": false, "required": ["start", "end", "points"], "properties": {
+      "start": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+      "end": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+      "points": { "type": "array", "maxItems": 16, "items": { "type": "object", "additionalProperties": false, "required": ["az", "alt"], "properties": {
+        "az": { "type": "integer", "minimum": 0, "maximum": 359 },
+        "alt": { "type": "integer", "minimum": 0, "maximum": 90 }
+      } } }
+    } },
+    "skyline": { "type": "object", "additionalProperties": false, "required": ["phase"], "properties": {
+      "phase": { "type": "string", "enum": ["new", "waxing-crescent", "first-quarter", "waxing-gibbous", "full", "waning-gibbous", "last-quarter", "waning-crescent"] },
+      "dusk": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+      "dawn": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+    } },
+    "counts": { "type": "array", "maxItems": 8, "items": { "type": "object", "additionalProperties": false, "required": ["label", "value"], "properties": {
+      "label": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "maxLength": 32 }] },
+      "value": { "type": "integer", "minimum": 0, "maximum": 9999 }
+    } } }
+  },
+  "$defs": {
+    "plumb_path": { "type": "string", "maxLength": 512, "pattern": "^(?:cal|tasks|notes|sys/(?:context|book|doc))(?:/(?!\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]+)+$" }
+  }
+}
