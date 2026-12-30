@@ -20,7 +20,7 @@
 //   node bin/agent.js [--root <agent working root>] [--map <json>]
 //       [--map-file <path>] [--state-dir <dir>] [--once]
 //       [--interval-ms <ms>] [--trigger <t>] [--engine <id>]
-//       [--ledger <path>] [--rollback <run_id>]
+//       [--hosted <true|false>] [--ledger <path>] [--rollback <run_id>]
 
 // @ts-check
 
@@ -50,6 +50,11 @@ const { values } = parseArgs({
 		'interval-ms': { type: 'string', default: '2000' },
 		trigger: { type: 'string', default: 'device' },
 		engine: { type: 'string', default: 'stub' },
+		// §7.5 engine placement: the pi CLI is an egress sink by default
+		// (its provider may be hosted); a host running a local model
+		// records the narrower surface with --hosted=false, which unlocks
+		// the private-tree profiles (R-own, A-ask, T-today) for that engine
+		hosted: { type: 'boolean', default: true },
 		ledger: { type: 'string' },
 		rollback: { type: 'string' },
 	},
@@ -68,7 +73,7 @@ const state = createState(stateFs)
 const assets = new URL('../', import.meta.url).pathname
 const prompts = loadPrompts(join(assets, 'prompts'))
 const schemas = loadSchemas(join(assets, 'schemas'))
-const engine = values.engine === 'pi' ? createPiEngine() : createStubEngine()
+const engine = values.engine === 'pi' ? createPiEngine({ hosted: values.hosted }) : createStubEngine()
 /** @type {Record<string, string>} */
 const map = values['map-file']
 	? JSON.parse(readFileSync(resolve(values['map-file']), 'utf8'))

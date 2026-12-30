@@ -33,9 +33,16 @@ test('ask scopes map to A-ask and A-comms', () => {
 	assert.equal(selectProfile({ schema: 'agent/ask', trigger: 'device', scope: 'tasks' }), 'A-comms')
 })
 
-test('briefings map to B-brief regardless of scope', () => {
-	assert.equal(selectProfile({ schema: 'agent/briefing', trigger: 'scheduler' }), 'B-brief')
-	assert.equal(selectProfile({ schema: 'agent/briefing', trigger: 'scheduler', scope: 'notes' }), 'B-brief')
+test('today jobs map to T-today on the scheduler trigger only (AD22)', () => {
+	assert.equal(selectProfile({ schema: 'agent/today', trigger: 'scheduler' }), 'T-today')
+	assert.equal(selectProfile({ schema: 'agent/today', trigger: 'device' }), null)
+	assert.equal(selectProfile({ schema: 'agent/today', trigger: 'chain' }), null)
+})
+
+// the former briefing family folded into agent/today (AD22) — a stale
+// briefing job tombstones as an unknown family, never a fallback profile
+test('the folded briefing family has no profile (AD8: three families)', () => {
+	assert.equal(selectProfile({ schema: 'agent/briefing', trigger: 'scheduler' }), null)
 })
 
 test('an unmapped combination has no default profile (PR1)', () => {

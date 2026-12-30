@@ -70,12 +70,14 @@ test('tool calls validate against the field schemas before anything composes (§
 	assert.equal((await toolbelt.marginWrite({ target_vfs_path: 'notes/w.md' })).ok, false, 'required fields bind')
 })
 
-test('the verb surface narrows to the profile (PR2) — a briefing run gets draftWrite only', async () => {
-	const { toolbelt } = harness({ verbs: PROFILE_VERBS['B-brief'] })
+test('the verb surface narrows to the profile (PR2) — a today run gets editionWrite and draftWrite only', async () => {
+	const { toolbelt } = harness({ verbs: PROFILE_VERBS['T-today'] })
 	assert.equal(toolbelt.read, undefined, 'read is not granted')
 	assert.equal(toolbelt.fetchEnqueue, undefined, 'fetch is not granted')
 	assert.equal(toolbelt.outboundStage, undefined, 'outbound is not granted')
+	assert.equal(toolbelt.marginWrite, undefined, 'margin is not granted')
 	assert.equal(typeof toolbelt.draftWrite, 'function')
+	assert.equal(typeof toolbelt.editionWrite, 'function')
 })
 
 test('an ask run gets no fetch verb (PR5: mail never fetches)', async () => {

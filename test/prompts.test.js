@@ -13,17 +13,17 @@ test('selection is mechanical from the trigger schema (AD16)', () => {
 	const prompts = loadPrompts(dir)
 	const review = prompts.select('agent/review')
 	const ask = prompts.select('agent/ask')
-	const briefing = prompts.select('agent/briefing')
-	assert.ok(review !== null && review !== ask && review !== briefing, 'three distinct assets')
-	assert.ok(ask !== null && briefing !== null)
+	const today = prompts.select('agent/today')
+	assert.ok(review !== null && review !== ask && review !== today, 'three distinct assets')
+	assert.ok(ask !== null && today !== null)
 	assert.match(review ?? '', /Triage the work order's items in order/)
 	assert.match(ask ?? '', /Answer only from cited material/)
-	assert.match(briefing ?? '', /Emit exactly one `draft_write`/)
+	assert.match(today ?? '', /Emit exactly one `edition_write`/)
 })
 
 test('each asset carries the §7.5 duties: caps restated, output shapes, conservative defaults', () => {
 	const prompts = loadPrompts(dir)
-	for (const schema of ['agent/review', 'agent/ask', 'agent/briefing']) {
+	for (const schema of ['agent/review', 'agent/ask', 'agent/today']) {
 		const asset = prompts.select(schema)
 		assert.ok(asset !== null, `${schema} has its asset`)
 		assert.match(asset, /enforce/, `${schema} restates the caps`)
@@ -37,5 +37,5 @@ test('a family whose asset is missing has no run, honestly', () => {
 	const broken = loadPrompts('/nonexistent')
 	assert.equal(broken.select('agent/review'), null)
 	assert.equal(broken.select('agent/ask'), null)
-	assert.equal(broken.select('agent/briefing'), null)
+	assert.equal(broken.select('agent/today'), null)
 })
