@@ -23,7 +23,7 @@ This document introduces these terms. They have no meaning outside it.
 * **self-contained**: free of runtime content reads. A self-contained ROM renders only from its baked data.
 * **mute**: free of writes, spool routes, and telemetry. The today ROM is mute.
 * **retrospection**: a content comparison between a past edition and later materialized truth. Retrospection uses no behavior data.
-* **theme**: the user's yearly theme, in the Cortex-podcast sense. A theme states a direction for the year and its areas of focus. It is a lighthouse, not a target list. The user authors it at `notes/<year> Yearly Theme.md`.
+* **theme**: the user's yearly theme, in the Cortex-podcast sense. A theme states a direction for the year and its areas of focus. It is a lighthouse, not a target list. The user authors it at `notes/<year> yearly theme.md` (vault convention, lowercase).
 * **project**: work the user declares current. The user authors the list at `notes/projects.md`.
 * **thread**: an interest the collect step infers from recent content. A thread binds the edition only. It never persists as state.
 * **promotion**: the user's act of writing an inferred thread into a declared goal note. Promotion is always the user's act.
@@ -37,22 +37,22 @@ This document introduces these terms. They have no meaning outside it.
 * **Profile:** `T-today` (§1.1). It mounts P-class trees, so the local engine rule applies (§7.5).
 * **Outputs, exactly:**
   1. one `edition_write`. This verb carries the structured edition data (§2).
-  2. one `draft_write`. It stages the same content as a Markdown draft at `notes/drafts/today-<date>.md`. This draft is the fallback surface. A failed compile or an absent today slot still leaves a readable edition.
+  2. one `draft_write`. It stages the same content as a Markdown draft at `notes/briefings/today-<date>.md` — the today family's own write namespace. `notes/drafts/` stays the user's writing tree (blog drafts), read as window content only. This draft is the fallback surface. A failed compile or an absent today slot still leaves a readable edition.
 * The run writes no annotations, no outbound, and no fetches. Calls beyond the caps fail closed. The ledger records each rejection (§7.6 pattern).
 
 ### 1.1 The `T-today` profile
 
 | ID | Selected by | Read mounts (read-only) | Writes |
 |---|---|---|---|
-| `T-today` | `agent/today` | `sys/context/space`, `sys/context/sky` (when present), `sys/context/posture`, `cal/<scope>/index.tsv`, `tasks/<scope>/index.tsv`, `notes/<year> Yearly Theme.md`, `notes/projects.md`, `notes/journal/` (window), `sys/annotations/` (window), `sys/margin/` (window), `notes/drafts/`, the today archive (§5) | one `edition_write`, one `draft_write` |
+| `T-today` | `agent/today` | `sys/context/space`, `sys/context/sky` (when present), `sys/context/posture`, the slot views `sys/context/weather`, `sys/context/tide` (when the synthesizer emits it), `sys/context/space-weather`, `sys/context/hazard` (each replace-class, one snapshot per day, citing its own as-of), `cal/<scope>/index.tsv`, `tasks/<scope>/index.tsv`, `notes/<year> yearly theme.md`, `notes/Start.md` (declared current-projects list), `notes/Routines.md` (rhythm context), `notes/journal/` (window), `sys/annotations/` (window), `sys/margin/` (window), `notes/drafts/` (staged drafts, window content), the today archive (§5) | one `edition_write`, one `draft_write` (to `notes/briefings/`) |
 
 ### 1.2 The goal ladder
 
 The edition serves the user's goals at three horizons. The collect step assembles them into the work order as a goal ladder, each rung with its provenance:
 
 1. **Today.** The route horizon from `sys/context/space` (destination, waypoints, DTG, passage phase), the calendar index, and the day's tasks. Task selection is mechanical harness work over `tasks/<scope>/index.tsv` (pim.md §5.2): open tasks whose due date is today or overdue within 7 days (DEFAULT carry-forward window), or whose scheduled date is today, capped at 8 by due date then priority. The projection already carries tasks extracted from notes by the Obsidian Tasks bridge (pim.md §5.3). The run never parses task emoji metadata itself. Where the projection or the bridge is absent, the rung shows honest absence. Underway, getting from A to B is the goal, and this rung leads.
-2. **This season.** Declared projects from `notes/projects.md`, plus open research chains (§7.6 of `SPEC.md`) and open `question` records.
-3. **This year.** The theme from `notes/<year> Yearly Theme.md` (the Obsidian-community convention). The harness resolves `<year>` from the edition date. Absence is honest absence. The theme states a direction. It colors selection. It never adds tasks.
+2. **This season.** Declared projects from the current-projects list in `notes/Start.md` (vault convention: max 3), plus open research chains (§7.6 of `SPEC.md`) and open `question` records. `notes/Routines.md` supplies rhythm context for the day; its recurring items ride the tasks projection, never direct task invention.
+3. **This year.** The theme from `notes/<year> yearly theme.md` (vault convention, lowercase). The harness resolves `<year>` from the edition date and never substitutes another year's file — near a year boundary the next year's theme, however early it exists, waits for its own editions. Absence is honest absence. The theme states a direction. It colors selection. It never adds tasks.
 
 **Declared beats inferred (normative).** Rungs 2 and 3 carry only user-authored declarations. When a declaration file is absent, that rung shows honest absence. The collect step also derives threads from recent content: journal entries, recent user annotations, `sys/context/focus` subjects, recent drafts. Threads are candidate rung-2 material. The model may surface a thread in the edition as a suggestion, labeled as inferred. Promotion to a declared goal is the user's act, in `edit.rom`. The agent never writes a goal note.
 
@@ -73,11 +73,12 @@ Each record type pairs with one template widget (§3):
 | `phase` | moon phase degrees, illumination fraction | moon glyph |
 | `track` | ≤ 16 azimuth and altitude points, start and end times | pass arc |
 | `skyline` | phase token, twilight times | sky header line |
+| `tide` | station ≤ 32, optional datum ≤ 16, 2 to 8 extreme events: time, kind high/low, height in cm | tide curve |
 | `count` | labeled integer counters (queue, unread, fetches) | status pills |
 
 The include header carries the date, the as-of time, and the posture mode (§1.2). Caps: the data include targets 8 KiB and caps at 16 KiB. One edition carries at most 4 series. Labels are single-line and control-free (S2). The compile gate refuses a template and include pair above the 60 KiB ROM cap (§3, condition 5 arithmetic).
 
-**Sourcing discipline (normative).** Each factual line cites its view: `sys/context/space` for conditions and route horizon, `sys/context/sky` for sky events, the calendar index for events, and slots for hazards. The model selects and words. It never invents a number, an event time, or a sky fact. A fact line with no view line behind it fails validation. Model memory supplies explanatory prose only. It never supplies a fact line.
+**Sourcing discipline (normative).** Each factual line cites its view: `sys/context/space` for conditions and route horizon, `sys/context/weather` for conditions series, `sys/context/tide` for the tide curve, `sys/context/sky` for sky events, the calendar index for events, and slots for hazards and space weather. The model selects and words. It never invents a number, an event time, or a sky fact. A fact line with no view line behind it fails validation. Model memory supplies explanatory prose only. It never supplies a fact line.
 
 ## 3. The today ROM
 
@@ -96,7 +97,7 @@ A compiled today ROM renders only from its baked data include. It reads zero con
 * **Tier 1 (baked content).** The run composes everything, including the join anchors: event times, venue coordinates, and track points. Tier 1 is archiveable and deterministic.
 * **Tier 2 (ambient joins).** The template re-expresses a baked anchor against the ambient context channel: `sys/context/space` and `sys/context/posture` through `lib/context.tal`. These files are host-materialized with a single writer (context.md §4). A join can re-express a baked anchor. It can never introduce a claim. Examples: "in 1h" from the clock, "5km away" from position and venue coordinates.
 * A join degrades to the baked static form when the context file or the position is absent. The compile-time snapshot of the same computation, stamped with its as-of time, is an acceptable static form. Joins suspend while the stale badge shows.
-* The join arithmetic is pinned: integer fixed-point numbers, equirectangular distance rounded to kilometers, and deltas in minutes. Every implementation renders the same sentence from the same inputs. This follows the Uxn-safe RRULE date math discipline.
+* The join arithmetic is pinned: integer fixed-point numbers, equirectangular distance rounded to kilometers, and deltas in minutes. Satellite-pass visibility computes topocentric altitude from the observer-centered ENU transform — a geocentric-direction shortcut counts passes over the horizon's far side as visible, and is a conformance failure — and sidereal time derives from the full Julian date, whole day and day fraction together. Every implementation renders the same sentence from the same inputs. This follows the Uxn-safe RRULE date math discipline.
 
 ### 3.3 Interaction without animation
 
@@ -104,7 +105,7 @@ The primary interface is e-ink (HIG §2.2). The ROM renders once as a static fra
 
 ### 3.4 The widget repertoire (reviewed assets)
 
-The initial set: day-strip timeline with a now-marker, trend strips, wind rose, moon glyph, pass arc, tide curve (when the slot exists), status pills, and text rows. The template decides the rendering from data presence. A section with a series draws its graphic. A section without one draws its summary line. The model chooses the data. The template draws the pixels. Widgets grow only as reviewed amendments (§6, the slow loop).
+The initial set: day-strip timeline with a now-marker, trend strips, wind rose, moon glyph, pass arc, tide curve (when the synthesizer emits the tide view), status pills, and text rows. The template decides the rendering from data presence. A section with a series draws its graphic. A section without one draws its summary line. A section whose backing view is absent is skipped entirely — no absence prose, no placeholders; the layout collapses around the sections that render. The model chooses the data. The template draws the pixels. Widgets grow only as reviewed amendments (§6, the slow loop).
 
 ### 3.5 Build and install
 
@@ -117,7 +118,7 @@ This sketch folds the former briefing ROM ideas into the today ROM. It is a desi
 The template renders these sections. The posture mode orders them (§1.2):
 
 - **Agenda.** The day-strip carries the calendar events and the due tasks. Each row plumbs to its source record.
-- **Conditions.** The trend strips carry pressure and wind. The wind rose carries the direction and speed pairs. The route horizon renders when a route is active.
+- **Conditions.** The trend strips carry pressure and wind. The wind rose carries the direction and speed pairs. The tide curve renders when the tide view exists. The route horizon renders when a route is active.
 - **Sky.** The skyline header carries the moon glyph and the twilight times. Event rows render the pass arc when a track exists.
 - **Nudges.** The goal-ordered suggestions (§1.2). Each nudge plumbs to its grounding material where the grammar carries a path.
 - **Window.** The former briefing digest: the preceding window's marginalia by kind and work, staged drafts, pending approvals, open questions, and queue state. Ledger facts and counters feed it. It renders summarize-only with zeros included.
@@ -137,6 +138,8 @@ The plumb verbs use baked literal targets (`launcher.md` §2.8):
 - Task rows plumb `to: tasks` with the task path.
 - Draft and margin rows plumb `to: read` or `to: edit` with the document path.
 - Theme and project rows plumb `to: edit` with the goal note path.
+- Annotation rows plumb `to: read` with the annotation record path.
+- A section whose backing view is absent is skipped, never stubbed.
 
 Each section renders within the include caps of §2. A section that overflows its cap pages instead of clipping.
 
@@ -145,8 +148,10 @@ Each section renders within the include caps of §2. A section that overflows it
 The sky section uses three source tiers, in preference order:
 
 1. **Local computation.** Moon phases, twilights, rise and set times, conjunctions, meteor-shower peaks (a static annual calendar), and eclipses. The host computes these deterministically, offline, and without a fetch. This tier supplies most useful sky facts.
-2. **Gateway slots.** Space-weather Kp, comet magnitudes, CelesTrak TLEs (the host propagates bright passes), the launch schedule, and GDACS hazards. Hazards already have a platform path. The slots follow reader.md §3: replace-class, one snapshot per day.
+2. **Gateway slots.** Space-weather Kp, comet magnitudes, CelesTrak TLEs (the host propagates bright passes), the launch schedule, and GDACS hazards. Hazards already have a platform path. The slots follow reader.md §3: replace-class, one snapshot per day. A slot fact cites the slot record's own as-of stamp. A record older than its replace-class period renders with its age stated or degrades to absence. A stale slot never masquerades as fresh.
 3. **Nothing from model memory.** A fact line without a view line behind it fails (§2).
+
+**The tide relevance gate (normative discipline).** Tides matter where the range does. The synthesizer emits the tide view only where the station's diurnal range reaches the DEFAULT 1 m floor: macro-tidal coasts (New Zealand, Scotland) render their curve; micro-tidal basins (the Mediterranean, the Caribbean) suppress; the Baltic and inland positions hold no tide station and render honest absence — the section skips.
 
 **The visibility gate (normative discipline).** Raw astronomy is noise. The context synthesizer emits only events that the user can observe from here: nautical night, moon set or crescent for faint events, forecast cloud, and the altitude floor. The synthesizer already holds position (Signal K route horizon) and the cloud forecast. The agent selects from gated events. It does not gate again. An empty sky section renders "no events tonight". This is the sky's truth, not a breakage.
 
@@ -174,7 +179,7 @@ The archive is therefore also the library. Past editions ground each future edit
 
 ## 7. The doctrine asset (`prompts/agent-today.md`)
 
-The harness selects this asset mechanically by `schema: agent/today` (AD16). Its duties: compose one edition from grounded views only, and cite a view behind each fact line. Respect the visibility gate. Read the goal ladder first (§1.2), and order nudges by goal proximity: today before season before year. When two candidate lines tie, prefer the line that serves the theme. Label every inferred thread as inferred. Suggest promotion in plain text. Never write a goal note. Read the marks and the "yesterday vs. actual" section before selection. Weigh conditions toward sources that retrospection shows reliable. The window section is summarize-only. It renders ledger facts and counters honestly, zeros included. Write at most one `edition_write` and one `draft_write`. Write no annotations, no outbound, and no fetches. Render an empty section as truth.
+The harness selects this asset mechanically by `schema: agent/today` (AD16). Its duties: compose one edition from grounded views only, and cite a view behind each fact line. Respect the visibility gate. Read the goal ladder first (§1.2), and order nudges by goal proximity: today before season before year. When two candidate lines tie, prefer the line that serves the theme. Label every inferred thread as inferred. Suggest promotion in plain text. Never write a goal note. Read the marks and the "yesterday vs. actual" section before selection. Weigh conditions toward sources that retrospection shows reliable. The window section is summarize-only. It renders ledger facts and counters honestly — zeros included where the view is mounted, absence where it is not; a counter whose ledger view is not mounted renders as absence, never as zero. A section whose backing view is absent is skipped outright, never stubbed. Render an empty section as truth where emptiness is itself the truth. Write at most one `edition_write` and one `draft_write`. Write no annotations, no outbound, and no fetches. Render an empty section as truth.
 
 ## 8. Conformance additions (§10)
 
@@ -195,7 +200,7 @@ The harness selects this asset mechanically by `schema: agent/today` (AD16). Its
 * **AD22:** `agent/today` is the fourth family. `edition_write` is its exclusive verb. `T-today` is its exclusive profile. One edition per local day rides a deterministic request id.
 * **AD23:** the today ROM is self-contained. It reads zero content at runtime. Its sanctioned surface is Screen and System with the theme read, Datetime for staleness and ambient joins, and plumb egress. Content is baked. Joins re-express baked anchors against the single-writer ambient channel only.
 * **AD24:** the today subsystem learns from user marks and retrospection only. It re-derives lessons daily and never persists behavioral state. The today ROM is mute by construction. Repertoire growth rides reviewed amendments only.
-* **AD25:** declared goals are user-authored notes at conventional paths (`notes/<year> Yearly Theme.md`, `notes/projects.md`). The theme filename follows the Obsidian-community convention; spaces in vault filenames validate (S3). Absence is honest absence. Inferred threads bind the edition only, always labeled as inferred. Promotion to a declared goal is the user's act, never an agent write.
+* **AD25:** declared goals are user-authored notes at conventional paths (`notes/<year> yearly theme.md` — vault convention, lowercase, the year resolved from the edition date and never substituted from another year's file — and the declared current-projects list in `notes/Start.md`). Spaces in vault filenames validate (S3). Absence is honest absence. Inferred threads bind the edition only, always labeled as inferred. Promotion to a declared goal is the user's act, never an agent write.
 
 **Platform flags (flagged upstream; adopted when the platform layer amends):**
 
