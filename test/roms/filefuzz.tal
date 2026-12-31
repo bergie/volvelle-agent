@@ -1,0 +1,93 @@
+( filefuzz.tal — the File-device fuzz corpus, SPEC.md §10: hostile
+  and edge-case names through the real device contract — traversal,
+  absolute paths, the empty name, NUL truncation, control bytes, dot
+  segments, the pathAt length cap, legal spaces, and delete refusals.
+  Runs under the vendored runner in vanilla mode printing TAP lines; the
+  Node driver parses them and asserts sandbox containment harness-side. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+
+|0000
+@buf $10 ( the XXXX payload, then a NUL: the empty name )
+
+|0100
+	( the payload: XXXX at buf, a NUL at buf+4 )
+	#5858 ;buf STA2
+	#5858 ;buf #0002 ADD2 STA2
+	#00 ;buf #0004 ADD2 STA
+	( TAP over vanilla — no 0xd0 device here )
+	;tap-init JSR2
+	#000d ;tap-plan JSR2
+	( 1-2: the control cases — ordinary and space-bearing names write )
+	;str-ok #0004 ;m-1 ;probe-write JSR2
+	;str-space #0004 ;m-2 ;probe-write JSR2
+	( 3-5: traversal and absolute paths refuse )
+	;str-escape #0000 ;m-3 ;probe-write JSR2
+	;str-subesc #0000 ;m-4 ;probe-write JSR2
+	;str-abs #0000 ;m-5 ;probe-write JSR2
+	( 6: the empty name refuses )
+	;str-empty #0000 ;m-6 ;probe-write JSR2
+	( 7: NUL truncation — the write lands at `a`, the tail is gone )
+	;str-nul #0004 ;m-7 ;probe-write JSR2
+	( 8-9: control bytes never name a file )
+	;str-tab #0000 ;m-8 ;probe-write JSR2
+	;str-newline #0000 ;m-9 ;probe-write JSR2
+	( 10: dot segments normalize away — one canonical form )
+	;str-dot #0004 ;m-10 ;probe-write JSR2
+	( 11: a name the host cannot carry refuses — NAME_MAX clamped )
+	;str-long #0000 ;m-11 ;probe-write JSR2
+	( 12-13: delete refusals — traversal refuses, the control file goes )
+	;str-escape #0000 ;m-12 ;probe-delete JSR2
+	;str-ok #0001 ;m-13 ;probe-delete JSR2
+	;tap-done JSR2
+	BRK
+
+@probe-write ( name* expected* msg* -- )
+	STH2 STH2
+	.File1/name DEO2
+	#00 .File1/append DEO
+	#0004 .File1/length DEO2
+	;buf .File1/write DEO2
+	.File1/success DEI2
+	STH2r STH2r
+	;tap-is JSR2
+	JMP2r
+
+@probe-delete ( name* expected* msg* -- )
+	STH2 STH2
+	.File1/name DEO2
+	#01 .File1/delete DEO
+	.File1/success DEI2
+	STH2r STH2r
+	;tap-is JSR2
+	JMP2r
+
+@str-ok "ok.txt 00
+@str-space 73 70 20 61 63 65 2e 74 78 74 00 ( sp ace.txt )
+@str-escape "../escape.txt 00
+@str-subesc "sub/../escape2.txt 00
+@str-abs "/etc/passwd 00
+@str-empty 00
+@str-nul "a 00 "../escape3.txt 00
+@str-tab 74 61 62 09 6e 61 6d 65 2e 74 78 74 00 ( tab\tname.txt )
+@str-newline 6e 65 77 0a 6c 69 6e 65 2e 74 78 74 00 ( new\nline.txt )
+@str-dot "./dot.txt 00
+@str-long "long/ "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 00
+
+@m-1 "ordinary-name-writes 00
+@m-2 "space-in-name-writes 00
+@m-3 "traversal-refuses 00
+@m-4 "inner-traversal-refuses 00
+@m-5 "absolute-path-refuses 00
+@m-6 "empty-name-refuses 00
+@m-7 "nul-truncates-the-name 00
+@m-8 "tab-in-name-refuses 00
+@m-9 "newline-in-name-refuses 00
+@m-10 "dot-segments-normalize 00
+@m-11 "overlong-name-refuses 00
+@m-12 "traversal-delete-refuses 00
+@m-13 "delete-reports-0001 00
+
+~tap/tap.tal
