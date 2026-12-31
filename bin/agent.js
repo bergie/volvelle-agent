@@ -21,6 +21,7 @@
 //       [--map-file <path>] [--state-dir <dir>] [--once]
 //       [--interval-ms <ms>] [--trigger <t>] [--engine <id>]
 //       [--hosted <true|false>] [--ledger <path>] [--rollback <run_id>]
+//       [--doctor]
 
 // @ts-check
 
@@ -30,6 +31,7 @@ import { join, resolve } from 'node:path'
 import { cycle } from '../lib/cycle.js'
 import { makeCollector } from '../lib/collect.js'
 import { createChecker } from '../lib/check.js'
+import { runDoctor } from '../lib/doctor.js'
 import { createPiEngine } from '../lib/engines/pi.js'
 import { createStubEngine } from '../lib/engines/stub.js'
 import { NodeFs } from '../lib/node-fs.js'
@@ -60,6 +62,9 @@ const { values } = parseArgs({
 		hosted: { type: 'string', default: 'true' },
 		ledger: { type: 'string' },
 		rollback: { type: 'string' },
+		// the deployment preflight: structural checks, honest-absence
+		// warnings, exit 1 when the boot cannot start
+		doctor: { type: 'boolean', default: false },
 	},
 })
 
@@ -98,9 +103,13 @@ const resolveOwner = () => true
 
 console.error(`volvelle-agent: root ${root}, state ${stateDir}, engine ${engine.id}`)
 
+
 // The check-before-place gate (§6): check.rom runs inside the VM runner
 // over the agent working root; the tool ROM itself is the module's asset.
 const checker = createChecker({ fs, rom: new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url))) })
+// the access ROMs for the doctor's toolbin check — loaded once, reused
+// by the rollback below
+const purgeRom = new Uint8Array(readFileSync(new URL('../toolbin/purge.rom', import.meta.url)))
 
 // The VM-mediated placer (§6, AD19): write.rom places through the File
 // device — containment, policy, and atomicity live in the runner's device
@@ -113,6 +122,30 @@ const roms = {
 	list: new Uint8Array(readFileSync(new URL('../toolbin/list.rom', import.meta.url))),
 	search: new Uint8Array(readFileSync(new URL('../toolbin/search.rom', import.meta.url))),
 	verify: new Uint8Array(readFileSync(new URL('../toolbin/verify.rom', import.meta.url))),
+}
+
+if (values.doctor) {
+	const report = runDoctor({
+		fs,
+		stateFs,
+		route: 'spool/in/agent',
+		map,
+		engine,
+		prompts,
+		schemas,
+		toolbin: {
+			check: new Uint8Array(readFileSync(new URL('../toolbin/check.rom', import.meta.url))),
+			purge: new Uint8Array(readFileSync(new URL('../toolbin/purge.rom', import.meta.url))),
+			write: new Uint8Array(readFileSync(new URL('../toolbin/write.rom', import.meta.url))),
+			...roms,
+		},
+	})
+	for (const check of report.checks) {
+		const verdict = check.ok ? (check.warn ? 'warn' : 'ok  ') : 'FAIL'
+		console.error(`doctor: ${verdict} ${check.name}: ${check.detail}`)
+	}
+	console.error(`doctor: ${report.ok ? 'boot-ready' : 'not bootable'}, ${report.warnings} warning(s)`)
+	process.exit(report.ok ? 0 : 1)
 }
 
 /** The shared drain cycle over this boot's configuration. */
@@ -152,7 +185,7 @@ if (values.rollback !== undefined) {
 		stateFs,
 		ledgerPath,
 		runId: values.rollback,
-		rom: new Uint8Array(readFileSync(new URL('../toolbin/purge.rom', import.meta.url))),
+		rom: purgeRom,
 		log: (line) => console.error(line),
 	})
 	appendRollbackRow(stateFs, ledgerPath, values.rollback, report)
