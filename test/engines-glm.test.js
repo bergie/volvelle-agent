@@ -26,7 +26,8 @@ const checkRom = new Uint8Array(readFileSync(new URL('../toolbin/check.rom', imp
 const writeRom = new Uint8Array(readFileSync(new URL('../toolbin/write.rom', import.meta.url)))
 const encoder = new TextEncoder()
 
-/** A fake OpenAI-compatible transport: one canned content per call.
+/** A fake OpenAI-compatible streaming transport: one canned assistant
+ * content per call, carried as SSE deltas with a usage chunk.
  *
  * @param {string[]} script one assistant content per call
  * @param {{ url?: string[], body?: any[], usage?: { prompt_tokens?: number, completion_tokens?: number }[] }} sink captured calls
@@ -39,14 +40,18 @@ function fakeFetch(script, sink) {
 		sink.body?.push(init !== undefined ? JSON.parse(String(init.body)) : undefined)
 		const usage = sink.usage?.[Math.min(index, (sink.usage?.length ?? 1) - 1)]
 		const content = index < script.length ? script[index] : ''
+		const lines = []
+		for (const piece of content.match(/[\s\S]{1,80}/g) ?? []) {
+			lines.push('data: ' + JSON.stringify({ choices: [{ delta: { content: piece } }] }))
+		}
+		lines.push('data: ' + JSON.stringify({ choices: [], usage: { prompt_tokens: usage?.prompt_tokens ?? 7, completion_tokens: usage?.completion_tokens ?? 3 } }))
+		lines.push('data: [DONE]')
+		const sse = lines.join('\n') + '\n'
 		return {
 			ok: true,
 			status: 200,
+			body: new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode(sse)); controller.close() } }),
 			text: async () => '',
-			json: async () => ({
-				choices: [{ message: { role: 'assistant', content } }],
-				usage: { prompt_tokens: usage?.prompt_tokens ?? 7, completion_tokens: usage?.completion_tokens ?? 3 },
-			}),
 		}
 	})
 }
