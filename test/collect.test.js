@@ -80,3 +80,22 @@ test('recfiles parse records with single-line fields (§4.2)', () => {
 		{ body: 'a question' },
 	])
 })
+
+test('open questions inherit the sidecar header\u2019s work binding (reader.md §11.4)', () => {
+	const fs = new MemoryFs()
+	fs.write('sys/annotations/rfc.rec', encoder.encode([
+		'work: urn:ietf:rfc:4838',
+		'author: bergie',
+		'',
+		'id: h-0123456789abcdef',
+		'author: bergie',
+		'created: 2026-12-09T22:41:00Z',
+		'kind: question',
+		'body: how does custody transfer interact with ephemeral relays?',
+		'',
+	].join('\n')))
+	const { collect } = makeCollector({ fs, map: { annotations: 'sys/annotations' } })
+	const collected = collect({ scope: 'annotations', since: 0 })
+	assert.equal(collected.openQuestions.length, 1)
+	assert.equal(collected.openQuestions[0].work_uri, 'urn:ietf:rfc:4838', 'the header record binds the work')
+})
