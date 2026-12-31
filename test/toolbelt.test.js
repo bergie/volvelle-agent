@@ -64,6 +64,21 @@ function harness(options = {}) {
 	}
 }
 
+test('the write envelope holds at the device: a destination outside the run’s surfaces refuses (§3, INV-7)', async () => {
+	const { fs } = harness()
+	const placer = createPlacer({ fs, rom: writeRom })
+	// the envelope is the authority — the destination never grants itself
+	const refused = await placer.place({ path: 'notes/evil/sub.md', bytes: encoder.encode('x'), envelope: ['notes/drafts'] })
+	assert.equal(refused.ok, false)
+	assert.match(refused.error, /write envelope/)
+	const elsewhere = await placer.place({ path: 'factotum/keyring/secret', bytes: encoder.encode('x'), envelope: ['notes/drafts'] })
+	assert.equal(elsewhere.ok, false)
+	assert.match(elsewhere.error, /write envelope/)
+	// inside the envelope, the grant holds
+	const ok = await placer.place({ path: 'notes/drafts/ok-draft.md', bytes: encoder.encode('---\nauthor: agent\n---\n\nbody\n'), envelope: ['notes/drafts'] })
+	assert.equal(ok.ok, true, ok.error)
+})
+
 test('tool calls validate against the field schemas before anything composes (§6)', async () => {
 	const { toolbelt } = harness()
 	const refused = await toolbelt.read({ path: 'notes/../factotum/keyring' })
