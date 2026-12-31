@@ -46,6 +46,12 @@ You need Node.js 22 or later.
 
 The drain cycle reads jobs from `spool/in/agent/` under the working root. Durable state lives under the state directory (default `/var/lib/volvelle/agent/`). This state never syncs. The working-root map is configuration (`--map` or `--map-file`), never discovery.
 
+Check a boot before you start it: `npm run agent -- --doctor`. Structural failures fail the boot with exit 1; a missing tree warns and degrades to honest absence (§3).
+
+### The daily edition
+
+The today family enqueues by cron: `node bin/schedule.js --root apps/agent` at the configured pre-wake hour. The enqueue is idempotent — a completed run or a pending job skips the day, so a redelivered cron tick stays harmless. The deterministic request id (`today-<YYYYMMDD>`) dedups once more at the run (§7.1).
+
 ### Engines
 
 The default `stub` engine makes no tool calls. A run over it ledgers honest zeros — useful for wiring checks, not for output. `--engine pi` drives the pi CLI: one invocation per turn, the prompt asset as the system prompt.
