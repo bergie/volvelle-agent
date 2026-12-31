@@ -35,10 +35,12 @@ const roms = {
 	verify: new Uint8Array(readFileSync(new URL('../toolbin/verify.rom', import.meta.url))),
 }
 const purgeRom = new Uint8Array(readFileSync(new URL('../toolbin/purge.rom', import.meta.url)))
+const writeRom = new Uint8Array(readFileSync(new URL('../toolbin/write.rom', import.meta.url)))
 
 const IP = noflo.IP
 
 const encoder = new TextEncoder()
+const decoder = new TextDecoder()
 
 /** A run harness over the memory backend.
  *
@@ -342,7 +344,7 @@ test('rollback purges the chain by run_id and cascades via parent pointers (§9)
 	agentFs.write('sys/margin/notes/c.md.rec', encoder.encode('author: agent\nrun_id: unrelated\ncreated: 2026-01-01T00:00:00.000Z\n\nid: m-c\nkind: comment\nbody: x\n'))
 	agentFs.write('notes/drafts/d-root.md', encoder.encode('---\nauthor: agent\nrun_id: root-run\n---\n\n# Draft\n'))
 	agentFs.write('notes/drafts/human.md', encoder.encode('---\nauthor: human\n---\n\n# Human notes\n'))
-	const report = rollback({ fs: agentFs, state, stateFs, ledgerPath: 'ledger.tsv', runId: 'root-run', rom: purgeRom })
+	const report = rollback({ fs: agentFs, state, stateFs, ledgerPath: 'ledger.tsv', runId: 'root-run', rom: purgeRom, writeRom })
 	assert.deepEqual(report.chain, ['root-run', 'derived-1', 'derived-2'])
 	assert.ok(report.purged.some((p) => p.includes('a.md.rec')))
 	assert.ok(report.purged.some((p) => p.includes('b.md.rec')))
@@ -362,7 +364,7 @@ test('rollback quarantines human-edited artifacts instead of deleting them (§9,
 	const original = '---\nauthor: agent\nrun_id: root-run\nstatus: draft\n---\n\n# Draft\n'
 	agentFs.write('notes/drafts/edited.md', encoder.encode(`${original}\n<!-- human edit -->\n`))
 	state.recordWrite('notes/drafts/edited.md', encoder.encode(original))
-	const report = rollback({ fs: agentFs, state, stateFs, ledgerPath: 'ledger.tsv', runId: 'root-run', rom: purgeRom })
+	const report = rollback({ fs: agentFs, state, stateFs, ledgerPath: 'ledger.tsv', runId: 'root-run', rom: purgeRom, writeRom })
 	assert.deepEqual(report.purged, [])
 	assert.deepEqual(report.quarantined, ['notes/drafts/edited.md'])
 	// the quarantine holds the edited bytes under the state root
@@ -388,4 +390,69 @@ test('rollback refuses to run without the purge ROM — the deletion is VM-media
 	// and nothing is removed
 	assert.throws(() => rollback({ fs: agentFs, state, stateFs, ledgerPath: 'ledger.tsv', runId: 'root-run' }), /purge.rom/)
 	assert.equal(agentFs.exists('sys/margin/notes/a.md.rec'), true)
+})
+
+test('rollback revises a shared sidecar: the chain\u2019s records go, sibling records survive (§9, reader.md §11.4)', () => {
+	const agentFs = new MemoryFs()
+	const stateFs = new MemoryFs()
+	const state = createState(stateFs)
+	appendRow(stateFs, 'ledger.tsv', { run_id: 'tainted-run', parent_run_id: '', status: 'done' })
+	appendRow(stateFs, 'ledger.tsv', { run_id: 'clean-run', parent_run_id: '', status: 'done' })
+	// the accumulated sidecar: the tainted run's record and a sibling
+	// run's record share one file (reader.md §11.4)
+	agentFs.write('sys/margin/notes/rfc.md.rec', encoder.encode([
+		'%rec: Annotation',
+		'',
+		'work: urn:ietf:rfc:4838',
+		'author: agent',
+		'',
+		'id: m-0123456789abcdef',
+		'author: agent',
+		'run_id: tainted-run',
+		'created: 2026-01-01T00:00:00.000Z',
+		'kind: comment',
+		'body: poisoned prose',
+		'',
+		'id: m-ffffffffffffffff',
+		'author: agent',
+		'run_id: clean-run',
+		'created: 2026-01-01T00:00:00.000Z',
+		'kind: question',
+		'body: clean prose',
+		'',
+	].join('\n')))
+	const report = rollback({ fs: agentFs, state, stateFs, ledgerPath: 'ledger.tsv', runId: 'tainted-run', rom: purgeRom, writeRom })
+	assert.deepEqual(report.revised, ['sys/margin/notes/rfc.md.rec'])
+	assert.equal(agentFs.exists('sys/margin/notes/rfc.md.rec'), true, 'the sidecar survives the revision')
+	const text = decoder.decode(agentFs.read('sys/margin/notes/rfc.md.rec'))
+	assert.ok(!text.includes('poisoned prose'), 'the tainted record left the tree')
+	assert.match(text, /body: clean prose/, 'the sibling record survived')
+	assert.match(text, /work: urn:ietf:rfc:4838/, 'the header binding survives')
+	assert.match(text, /id: m-ffffffffffffffff/, 'exactly the sibling record remains')
+	assert.equal(text.match(/id: m-/g)?.length, 1, 'exactly one record remains')
+})
+
+test('a chain owning every record in a shared sidecar purges the file whole (§9)', () => {
+	const agentFs = new MemoryFs()
+	const stateFs = new MemoryFs()
+	const state = createState(stateFs)
+	appendRow(stateFs, 'ledger.tsv', { run_id: 'tainted-run', parent_run_id: '', status: 'done' })
+	agentFs.write('sys/margin/notes/rfc.md.rec', encoder.encode([
+		'%rec: Annotation',
+		'',
+		'work: urn:ietf:rfc:4838',
+		'author: agent',
+		'',
+		'id: m-0123456789abcdef',
+		'author: agent',
+		'run_id: tainted-run',
+		'created: 2026-01-01T00:00:00.000Z',
+		'kind: comment',
+		'body: all tainted',
+		'',
+	].join('\n')))
+	const report = rollback({ fs: agentFs, state, stateFs, ledgerPath: 'ledger.tsv', runId: 'tainted-run', rom: purgeRom, writeRom })
+	assert.ok(report.purged.includes('sys/margin/notes/rfc.md.rec'))
+	assert.equal(report.revised.length, 0)
+	assert.equal(agentFs.exists('sys/margin/notes/rfc.md.rec'), false)
 })

@@ -28,6 +28,8 @@ import { createState } from '../lib/state.js'
 import { MemoryFs } from '../lib/fs-port.js'
 
 const schemas = loadSchemas(new URL('../schemas', import.meta.url).pathname)
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
 
 /** A toolbelt over the memory backend with the staged placer.
  *
@@ -214,4 +216,67 @@ test('outbound drafts place into notes/drafts with pending-approval status (AD5)
 	// comms host graphs transmit; the draft waits in notes/drafts/
 	assert.match(fs.listFiles('notes/drafts').join(' '), /outbound-/)
 	assert.equal(fs.listFiles('spool/out/outbox').length, 0)
+})
+
+test('margin records accumulate per reader.md §11.4: one header record, one record per annotation, merged by id (§11.1)', async () => {
+	const { toolbelt, fs } = harness()
+	fs.write('notes/rfc.md', encoder.encode('Custody transfer matters here\nand reanchors cleanly\n'))
+	const fields = (body, kind, anchor) => ({ target_vfs_path: 'notes/rfc.md', work_uri: 'urn:ietf:rfc:4838', kind, body, anchor })
+	assert.equal((await toolbelt.marginWrite(fields('first record', 'comment', 'Custody transfer'))).ok, true)
+	assert.equal((await toolbelt.marginWrite(fields('second record', 'question', 'matters here'))).ok, true)
+	const sidecar = decoder.decode(fs.read('sys/margin/notes/rfc.md.rec'))
+	// the pinned form: the descriptor, the header record with the work
+	// binding, then both records — each carrying author and run_id
+	assert.match(sidecar, /^%rec: Annotation\n/)
+	assert.match(sidecar, /work: urn:ietf:rfc:4838\n/)
+	assert.match(sidecar, /author: agent\n/)
+	assert.match(sidecar, /id: m-[0-9a-f]{16}\nauthor: agent\nrun_id: batch-20261210-09-0a1b\n/)
+	assert.match(sidecar, /kind: comment\nbody: first record/)
+	assert.match(sidecar, /kind: question\nbody: second record/)
+	// the sidecar path is the §3 write surface — never the record file
+	void sidecar
+})
+
+test('a replayed margin write replaces its own record in place — no duplicates (§10, §11.1)', async () => {
+	const { toolbelt, fs } = harness()
+	fs.write('notes/rfc.md', encoder.encode('Custody transfer matters here\n'))
+	const fields = { target_vfs_path: 'notes/rfc.md', work_uri: 'urn:ietf:rfc:4838', kind: 'comment', body: 'replayed record', anchor: 'Custody transfer' }
+	assert.equal((await toolbelt.marginWrite(fields)).ok, true)
+	const first = decoder.decode(fs.read('sys/margin/notes/rfc.md.rec'))
+	assert.equal((await toolbelt.marginWrite(fields)).ok, true)
+	const second = decoder.decode(fs.read('sys/margin/notes/rfc.md.rec'))
+	// the id is the content hash — identical inputs, identical record:
+	// exactly one record, the volatile created stamp the only difference
+	assert.equal(second.match(/id: m-/g)?.length, 1)
+	assert.equal(first.match(/id: m-/g)?.length, 1)
+	const bodyOf = (text) => /body: (.+)/.exec(text)?.[1]
+	assert.equal(bodyOf(first), bodyOf(second), 'the anchored fields are replay-stable')
+})
+
+test('a second run\u2019s records accumulate with their own run_id — PR6 and rollback key per record (§3, §9)', async () => {
+	const fs = new MemoryFs()
+	fs.write('notes/rfc.md', encoder.encode('Custody transfer matters here\n'))
+	const state = createState(new MemoryFs())
+	const common = {
+		fs,
+		root: 'apps/agent',
+		validate: schemas.compile,
+		state,
+		place: createPlacer({ fs, rom: writeRom }).place,
+		check: createChecker({ fs, rom: checkRom }).check,
+		roms,
+		pool: [],
+		engine: 'stub/0',
+		identity: 'test-identity',
+		resolveRecipient: () => null,
+	}
+	const first = createToolbelt({ ...common, runId: 'batch-20261210-09-0a1b' }, ['marginWrite'])
+	const second = createToolbelt({ ...common, runId: 'batch-20261211-09-0c2d' }, ['marginWrite'])
+	const fields = { target_vfs_path: 'notes/rfc.md', work_uri: 'urn:ietf:rfc:4838', kind: 'comment', body: 'from run one', anchor: 'Custody transfer' }
+	const secondFields = { target_vfs_path: 'notes/rfc.md', work_uri: 'urn:ietf:rfc:4838', kind: 'question', body: 'from run two', anchor: 'matters here' }
+	assert.equal((await first.marginWrite(fields)).ok, true)
+	assert.equal((await second.marginWrite(secondFields)).ok, true)
+	const sidecar = decoder.decode(fs.read('sys/margin/notes/rfc.md.rec'))
+	assert.match(sidecar, /run_id: batch-20261210-09-0a1b/)
+	assert.match(sidecar, /run_id: batch-20261211-09-0c2d/)
 })

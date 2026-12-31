@@ -186,6 +186,7 @@ if (values.rollback !== undefined) {
 		ledgerPath,
 		runId: values.rollback,
 		rom: purgeRom,
+		writeRom: new Uint8Array(readFileSync(new URL('../toolbin/write.rom', import.meta.url))),
 		log: (line) => console.error(line),
 	})
 	appendRollbackRow(stateFs, ledgerPath, values.rollback, report)
