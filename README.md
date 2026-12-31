@@ -54,9 +54,12 @@ The today family enqueues by cron: `node bin/schedule.js --root apps/agent` at t
 
 ### Engines
 
-The default `stub` engine makes no tool calls. A run over it ledgers honest zeros — useful for wiring checks, not for output. `--engine pi` drives the pi CLI: one invocation per turn, the prompt asset as the system prompt.
+The default `stub` engine makes no tool calls. A run over it ledgers honest zeros — useful for wiring checks, not for output. Two real engines ship:
 
-The pi CLI is an egress sink by DEFAULT: its model provider may be hosted, so the harness refuses it for any run over private trees (`R-own`, `A-ask`, `T-today`) and runs the stub instead, disclosed in the ledger's engine column. When the host runs a local model, pass `--hosted=false` to record that narrower surface and unlock the private-tree profiles for the pi engine.
+- `--engine pi` drives the pi CLI: one invocation per turn, the prompt asset as the system prompt.
+- `--engine glm` drives Z.ai's OpenAI-compatible chat-completions API: model `glm-5.3-flash` by DEFAULT, the key from `ZAI_API_KEY`, the endpoint and model overridable through `ZAI_BASE_URL` and `GLM_MODEL`.
+
+A hosted engine is an egress sink for prompt content. The DEFAULT refuses it for the private-tree profiles (`R-own`, `A-ask`, `T-today`) — those runs execute the stub, disclosed in the ledger's engine column. Two recorded paths unlock real synthesis: a local model under the pi CLI takes `--hosted=false`; a deliberate hosted deployment records the deviation with `--hosted-private` (§7.5, INV-5) — the doctor discloses it, and every ledger row names the engine that ran. Without one of the two, only `R-chain` runs see real output.
 
 ### The working-root map
 

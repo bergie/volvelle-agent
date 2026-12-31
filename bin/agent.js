@@ -20,7 +20,7 @@
 //   node bin/agent.js [--root <agent working root>] [--map <json>]
 //       [--map-file <path>] [--state-dir <dir>] [--once]
 //       [--interval-ms <ms>] [--trigger <t>] [--engine <id>]
-//       [--hosted <true|false>] [--ledger <path>] [--rollback <run_id>]
+//       [--hosted <true|false>] [--hosted-private] [--ledger <path>] [--rollback <run_id>]
 //       [--doctor]
 
 // @ts-check
@@ -32,6 +32,7 @@ import { cycle } from '../lib/cycle.js'
 import { makeCollector } from '../lib/collect.js'
 import { createChecker } from '../lib/check.js'
 import { runDoctor } from '../lib/doctor.js'
+import { createGlmEngine } from '../lib/engines/glm.js'
 import { createPiEngine } from '../lib/engines/pi.js'
 import { createStubEngine } from '../lib/engines/stub.js'
 import { NodeFs } from '../lib/node-fs.js'
@@ -60,6 +61,10 @@ const { values } = parseArgs({
 		// string-typed: parseArgs booleans reject `--hosted=false` — the
 		// documented form
 		hosted: { type: 'string', default: 'true' },
+		// the recorded deviation (§7.5, INV-5): a hosted engine may serve
+		// private-tree runs — never silent, the doctor discloses it and
+		// every ledger row names the engine that ran
+		'hosted-private': { type: 'boolean', default: false },
 		ledger: { type: 'string' },
 		rollback: { type: 'string' },
 		// the deployment preflight: structural checks, honest-absence
@@ -81,7 +86,11 @@ const state = createState(stateFs)
 const assets = new URL('../', import.meta.url).pathname
 const prompts = loadPrompts(join(assets, 'prompts'))
 const schemas = loadSchemas(join(assets, 'schemas'))
-const engine = values.engine === 'pi' ? createPiEngine({ hosted: values.hosted }) : createStubEngine()
+const engine = values.engine === 'pi'
+		? createPiEngine({ hosted: values.hosted })
+		: values.engine === 'glm'
+			? createGlmEngine()
+			: createStubEngine()
 /** @type {Record<string, string>} */
 const map = values['map-file']
 	? JSON.parse(readFileSync(resolve(values['map-file']), 'utf8'))
@@ -126,6 +135,7 @@ const roms = {
 
 if (values.doctor) {
 	const report = runDoctor({
+		allowHostedPrivate: values['hosted-private'],
 		fs,
 		stateFs,
 		route: 'spool/in/agent',
@@ -172,6 +182,7 @@ const runCycle = () =>
 			roms,
 			identity: 'local',
 			resolveRecipient,
+			allowHostedPrivate: values['hosted-private'],
 		},
 	})
 

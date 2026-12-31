@@ -18,7 +18,7 @@
 // Usage:
 //   node bin/agent-graph.js [--root <agent root>] [--reader-root <dir>]
 //       [--notify-root <dir>] [--state-dir <dir>] [--map <json>]
-//       [--map-file <path>] [--engine <id>] [--hosted <true|false>]
+//       [--map-file <path>] [--engine <id>] [--hosted <true|false>] [--hosted-private]
 //       [--trigger <t>] [--interval-ms <ms>] [--ledger <path>]
 
 // @ts-check
@@ -37,6 +37,7 @@ import { createComponent as createWatch } from '../components/mailbox/Watch.js'
 import { createComponent as createPublish } from '../components/mailbox/Publish.js'
 import { makeCollector } from '../lib/collect.js'
 import { createChecker } from '../lib/check.js'
+import { createGlmEngine } from '../lib/engines/glm.js'
 import { createPiEngine } from '../lib/engines/pi.js'
 import { createStubEngine } from '../lib/engines/stub.js'
 import { NodeFs } from '../lib/node-fs.js'
@@ -65,6 +66,10 @@ const { values } = parseArgs({
 		// string-typed: parseArgs booleans reject `--hosted=false` — the
 		// documented form
 		hosted: { type: 'string', default: 'true' },
+		// the recorded deviation (§7.5, INV-5): a hosted engine may serve
+		// private-tree runs — never silent, the doctor discloses it and
+		// every ledger row names the engine that ran
+		'hosted-private': { type: 'boolean', default: false },
 		trigger: { type: 'string', default: 'device' },
 		'interval-ms': { type: 'string', default: '2000' },
 		ledger: { type: 'string' },
@@ -87,7 +92,11 @@ const state = createState(stateFs)
 const assets = new URL('../', import.meta.url).pathname
 const prompts = loadPrompts(join(assets, 'prompts'))
 const schemas = loadSchemas(join(assets, 'schemas'))
-const engine = values.engine === 'pi' ? createPiEngine({ hosted: values.hosted }) : createStubEngine()
+const engine = values.engine === 'pi'
+		? createPiEngine({ hosted: values.hosted })
+		: values.engine === 'glm'
+			? createGlmEngine()
+			: createStubEngine()
 /** @type {Record<string, string>} */
 const map = values['map-file']
 	? JSON.parse(readFileSync(resolve(values['map-file']), 'utf8'))
@@ -154,6 +163,7 @@ loader.registerComponent('volvelle-agent', 'Execute', {
 				roms,
 				identity: 'local',
 				resolveRecipient,
+				allowHostedPrivate: values['hosted-private'],
 			},
 		}),
 })
