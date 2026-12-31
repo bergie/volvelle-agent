@@ -7,7 +7,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const order = ["common.json", "read.json", "list.json", "search.json", "margin_write.json", "draft_write.json", "fetch_enqueue.json", "outbound_stage.json", "edition_write.json"];
+const order = ["common.json", "read.json", "list.json", "search.json", "margin_write.json", "draft_write.json", "fetch_enqueue.json", "outbound_stage.json", "edition_write.json", "run_tool.json"];
 const files = readdirSync(join(root, "schemas")).sort((a, b) => order.indexOf(a) - order.indexOf(b));
 if (files.join() !== order.join()) throw new Error(`schemas/ contents [${files}] do not match the expected set/order [${order}]`);
 const contents = order.map((f) => readFileSync(join(root, "schemas", f), "utf8"));

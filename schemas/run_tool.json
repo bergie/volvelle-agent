@@ -1,0 +1,12 @@
+{
+  "type": "object", "additionalProperties": false, "required": ["name", "source"],
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,23}$" },
+    "source": { "allOf": [{ "$ref": "common.json#/$defs/multiline" }, { "minLength": 1, "maxLength": 16384 }] },
+    "inputs": { "type": "array", "maxItems": 8, "items": { "type": "object", "additionalProperties": false, "required": ["name", "content"], "properties": {
+      "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$" },
+      "content": { "allOf": [{ "$ref": "common.json#/$defs/multiline" }, { "minLength": 1, "maxLength": 16384 }] }
+    } } },
+    "args": { "type": "array", "maxItems": 8, "items": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "minLength": 1, "maxLength": 64 }] } }
+  }
+}

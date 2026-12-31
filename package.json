@@ -23,12 +23,10 @@
 		"icon": "lightbulb"
 	},
 	"dependencies": {
+		"@meri-imperiumi/pi-uxn": "^0.7.3",
 		"@noflo/assembly": "^2.0.0-alpha.17",
 		"@noflo/core": "^2.0.0-alpha.1",
 		"@noflo/loader-node": "^2.0.0-alpha.17",
 		"@noflo/noflo": "^2.0.0-alpha.17"
-	},
-	"devDependencies": {
-		"@meri-imperiumi/pi-uxn": "^0.7.3"
 	}
 }

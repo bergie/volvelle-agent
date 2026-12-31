@@ -175,7 +175,7 @@ The agent executes bounded runs driven by a durable harness. Normative duties, i
 
 **Check before place (normative).** Every placement — `margin_write`, `draft_write`, `outbound_stage`, and fetch drops — requires a passing `check.rom` result: the ROM validates the staged bytes against the consumer's own grammar (recfile `file_formats.md` §4.2, spool message `utility.md` §7.6 including the `--end--` terminator and size caps, frontmatter Markdown) and reports pass/fail with reasons. Well-formed means what the consumer will accept, not what we think it should look like; the harness refuses placement without a pass, exactly as it refuses margin composition without the anchor gate (§5). Field schemas catch most malformation at composition time — the model emits fields and the harness composes, so composed output is correct by construction — but `check.rom` is the independent second authority, and the one gate over the place arbitrary bytes enter the pipeline: run-authored tool outputs consumed by composition pass the applicable check, the P24 gate made mechanical (never store a broken result). Checking is harness-driven, never a model verb: nothing to remember, nothing to skip. Two duties extend the gate: **grounded output** — every URL in agent-authored artifacts (`margin_write` bodies, `target2:` cross-references, draft Markdown links) must appear verbatim in the run's grounding pool (§8.1), because the artifact is rendered later by hosts that may resolve remote references, so agent-authored text must never become deferred egress; and the **agent-draft Markdown profile** — `draft_write` bodies carry no raw HTML, no remote-reference images, no `![[…]]` transclusions, and no executable query-language fences (`dataview`, `dataviewjs`, `tasks`, `js`), because `notes/drafts/` lives in an Obsidian-compatible vault whose preview fetches remote images and executes query blocks: well-formed means what the consumer accepts *safely*, not merely parses.
 
-**Run-authored tools.** When a need recurs that the toolbin does not cover — a tally, a format conversion, a bespoke scan — the run may author a custom tool on the same uxnflo ladder and execute it: same VM, same containment, no privilege escalation (INV-7). Run-authored tools get scratch working directories — plus read-only content mounts where the harness grants them — under a cycle budget, and are never installed into any bundle tree; a custom tool earns a place in the supplied toolbin only as an ordinary reviewed amendment of this repository (INV-3). The toolbin grows by amendment, never by run output: specialized tools — annotation-aware, spool-aware — are added when their need is proven. Whether a need is real is doctrine (§7.5); the mechanics are runtime.
+**Run-authored tools.** When a need recurs that the toolbin does not cover — a tally, a format conversion, a bespoke scan — the run may author a custom tool on the same uxnflo ladder and execute it: same VM, same containment, no privilege escalation (INV-7). Run-authored tools get scratch working directories — plus read-only content mounts where the harness grants them — under a cycle budget, and are never installed into any bundle tree; a custom tool earns a place in the supplied toolbin only as an ordinary reviewed amendment of this repository (INV-3). The toolbin grows by amendment, never by run output: specialized tools — annotation-aware, spool-aware — are added when their need is proven. The review profiles carry the verb (§3 PR2); the ask and today profiles do not — their outputs are pinned exactly. Whether a need is real is doctrine (§7.5); the mechanics are runtime.
 
 **Tool field schemas (normative).** The harness validates every call before composing; `additionalProperties: false` throughout. Five rules govern every schema below — the machine-checkable form of §1.1 applied to the harness itself:
 
@@ -381,6 +381,23 @@ Schemas are JSON Schema draft-07 with `$ref`s into shared definitions (`common.j
   },
   "$defs": {
     "plumb_path": { "type": "string", "maxLength": 512, "pattern": "^(?:cal|tasks|notes|sys/(?:context|book|doc|annotations))(?:/(?!\\.\\.?(?:/|$))[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]+)+$" }
+  }
+}
+```
+
+**Run-authored tools (§6, INV-7).** The `run_tool` verb lets a run author and execute a custom tool on the uxnflo ladder: the same sandboxed VM, a scratch-only working directory, the cycle budget and the resource caps of every tool call. The ROM assembles from the run's source through the vendored stock assembler and exists only inside the call's scratch — it never enters the toolbin or any bundle tree (INV-3), and the scratch purges completely after the call. The source may not carry `~include` runes: assembly is harness-side, so includes would read outside the scratch sandbox — a run-authored tool is self-contained or it is refused. Interim (SD7, scheduled for removal before the stamp): the verb assembles raw Uxntal sources; the `.fbp` DEFAULT of the uxnflo ladder (AD15) waits on the packaged uxnflo toolchain and joins as a reviewed amendment.
+
+```json
+{
+  "type": "object", "additionalProperties": false, "required": ["name", "source"],
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,23}$" },
+    "source": { "allOf": [{ "$ref": "common.json#/$defs/multiline" }, { "minLength": 1, "maxLength": 16384 }] },
+    "inputs": { "type": "array", "maxItems": 8, "items": { "type": "object", "additionalProperties": false, "required": ["name", "content"], "properties": {
+      "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$" },
+      "content": { "allOf": [{ "$ref": "common.json#/$defs/multiline" }, { "minLength": 1, "maxLength": 16384 }] }
+    } } },
+    "args": { "type": "array", "maxItems": 8, "items": { "allOf": [{ "$ref": "common.json#/$defs/line" }, { "minLength": 1, "maxLength": 64 }] } }
   }
 }
 ```
