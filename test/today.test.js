@@ -255,9 +255,30 @@ test('a human-authored briefings file never clobbers (AD3)', async () => {
 	assert.match(result.error, /AD3/)
 })
 
-test('declaredProjects reads the Start.md list, max 3 (AD25)', () => {
-	const start = '# Start\n\n## Current projects\n\n- [ ] Hull survey\n- Refit the galley\n* Winter passage plan\n- A fourth that never counts\n\n## Later\n\n- not a project\n'
-	assert.deepEqual(declaredProjects(start), ['Hull survey', 'Refit the galley', 'Winter passage plan'])
+test('declaredProjects reads the real Start.md convention — numbered links, suffixed heading, max 3 (AD25)', () => {
+	const start = [
+		'',
+		'## Current projects (max 3)',
+		'',
+		'1. [U-shaped galley for Lille \u00d8](U-shaped%20galley%20for%20Lille%20\u00d8.md)',
+		'2. [Reticulum](Reticulum.md) for the boat',
+		'3. [Volvelle](Volvelle.md), my personal computing platform',
+		'4. [A fourth](A-fourth.md) that never counts',
+		'',
+		'See also [2027 yearly theme](2027%20yearly%20theme.md).',
+		'',
+		'## Coming due',
+	].join('\n')
+	assert.deepEqual(declaredProjects(start), [
+		{ name: 'U-shaped galley for Lille \u00d8', note: 'notes/U-shaped galley for Lille \u00d8.md' },
+		{ name: 'Reticulum', note: 'notes/Reticulum.md' },
+		{ name: 'Volvelle', note: 'notes/Volvelle.md' },
+	], 'the label is the name, the target names the declared note, trailing prose is commentary, the fourth truncates')
+	// the plain-name vault convention still parses
+	assert.deepEqual(declaredProjects('# Start\n\n## Current projects\n\n- Hull survey\n- Refit the galley\n'), [
+		{ name: 'Hull survey' },
+		{ name: 'Refit the galley' },
+	])
 	assert.deepEqual(declaredProjects('# Start\n\nno list here\n'), [])
 })
 
@@ -323,7 +344,7 @@ function fixtureTree() {
 	put('sys/context/posture', 'mode: ashore\n')
 	put('sys/context/weather', 'as-of: 2026-12-31T05:00:00Z\nsummary: fair\n')
 	put('notes/2026 yearly theme.md', '# Slower, deeper\n')
-	put('notes/Start.md', '# Start\n\n## Current projects\n\n- Hull survey\n- Refit the galley\n')
+	put('notes/Start.md', '# Start\n\n## Current projects (max 3)\n\n1. [Hull survey](Hull%20survey.md)\n2. [Refit the galley](Refit%20the%20galley.md)\n')
 	put('notes/Hull survey.md', 'Sections: hull, rudder.\nOpen: the rudder bearing.\n')
 	put('notes/Refit the galley.md', 'Waiting on the gasket.\n')
 	put('notes/Routines.md', 'Morning: engine check.\n')
